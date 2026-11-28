@@ -21,3 +21,13 @@ python -m unittest discover -s tests -p 'test_freellmapi_compat.py' -v
 ```
 
 These tests use a simulated local server only. Passing them establishes compatibility with the mocked OpenAI-style HTTP contract; it does **not** prove a live FreeLLMAPI instance, provider, key, model, or clinical performance is working.
+
+## Separate synthetic Kilo probe
+
+An independent, bodyless `POST /api/v1/research/synthetic-kilo` is disabled by default. If explicitly enabled on an isolated non-production copy, it accepts only an authenticated admin, sends the fixed prompt “What is 2 plus 2? Reply only with one number.” to the pinned `baidu/ernie-5.5-flash-preview:free` model via Kilo, and returns only provider, status, and latency. It accepts no request body and does not retrieve or transmit patient data. This tests Kilo directly, not a FreeLLMAPI router. The application’s existing chat configuration and routes are unchanged.
+
+The probe reserves a database-backed quota before making a request: at most one request per administrator per hour and one request globally per minute, including failed upstream calls. It fails closed if quota storage is unavailable. For an isolated Vercel preview it requires a shared PostgreSQL database; ephemeral SQLite cannot enforce a cross-instance limit. On startup it creates its own quota table only when explicitly enabled; no table is created in the application database while the probe is disabled. The endpoint refuses to enable for production environments.
+
+Before any preview activation, provision a **separate empty preview PostgreSQL database** and an existing preview administrator. Review Kilo’s current provider terms and data handling. Configure `SYNTHETIC_KILO_ENABLED=1` and `SYNTHETIC_KILO_ISOLATED_DB=1` only in that non-production environment; the latter is an operator assertion, not an automated proof of database isolation. Set the preview environment classification to non-production. Verify the quota table exists if the host does not run application startup, then use an authenticated admin account to make a bodyless POST. Never put real records or production credentials into the preview. `503` means the probe is unavailable, and `429` means the application limit was reached; an upstream quota or outage may also make a call unavailable. Reset the flags after testing. Do not expose a FreeLLMAPI router or its dashboard publicly.
+
+The automated probe tests use mocked upstream responses and local isolated SQLite; they do not prove live provider availability, preview configuration, or medical performance. An actual provider request sends the fixed nonmedical prompt to Kilo and its pinned upstream provider.

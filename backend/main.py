@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 import uvicorn
 
 from api.routes import router
+from api.synthetic_kilo import init_synthetic_probe_storage, router as synthetic_kilo_router
 from core.config import settings
 from core.database import init_db
 from core.request_limits import RequestBodyLimitMiddleware
@@ -25,6 +26,7 @@ async def lifespan(app: FastAPI):
     """Application lifespan manager."""
     # Startup
     await init_db()
+    await init_synthetic_probe_storage()
 
     # Optional local demo data; disabled by setting SEED_DEMO_DATA=false.
     if settings.SEED_DEMO_DATA:
@@ -81,6 +83,7 @@ app.add_middleware(
 
 # Include API routes
 app.include_router(router, prefix="/api/v1")
+app.include_router(synthetic_kilo_router, prefix="/api/v1")
 
 security = HTTPBearer()
 
