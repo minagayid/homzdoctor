@@ -2,6 +2,7 @@
 export const PATHS = {
   // Public marketing site
   landing: '/',
+  visitSummary: '/visit-summary',
 
   // Authenticated app (mounted under /app)
   dashboard: '/app',

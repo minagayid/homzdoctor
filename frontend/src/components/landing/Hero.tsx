@@ -27,10 +27,10 @@ export default function Hero() {
             
             <div className="flex flex-col sm:flex-row gap-4 justify-center md:justify-start mb-8">
               <Link
-                to="/register"
+                to="/visit-summary"
                 className="rounded-xl bg-brand-gradient px-6 py-3 text-center font-medium text-white shadow-soft transition-all hover:shadow-glow hover:brightness-[1.03]"
               >
-                Explore the research →
+                Try visit notes →
               </Link>
               <Link
                 to="#how-it-works"
