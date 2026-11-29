@@ -42,7 +42,6 @@ export default function VisitSummaryPage() {
     setAiSummary(null);
     if (!aiConsent) { setAiError('Choose the consent box before sending fictional notes.'); return; }
     const input = [
-      'Organize these fictional visit notes into a concise neutral summary and a few questions to discuss with a clinician. Do not diagnose, triage, prescribe, recommend treatment, or infer missing facts.',
       'Main concern: ' + notes.concern,
       'Timeline and details: ' + notes.timeline,
       'Medicines and other notes: ' + notes.medicines,
