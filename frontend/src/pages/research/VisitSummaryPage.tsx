@@ -135,7 +135,7 @@ export default function VisitSummaryPage() {
           </section>
           <section className="mt-6 rounded-2xl border border-teal-200 bg-teal-50 p-5 shadow-sm sm:p-7" aria-labelledby="ai-summary-heading">
             <h2 id="ai-summary-heading" className="text-xl font-semibold">Optional Cloudflare AI explanation</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-700">This sends only the fictional notes above to the selected model. It can organize wording; it cannot assess urgency, diagnose, or recommend care. Limit: 1,200 combined characters.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-700">This sends only the fictional notes above to the selected model. It can organize wording; it cannot assess urgency, diagnose, or recommend care. Input limit: 1,200 combined characters. Free demo limit: 8 per app per UTC day, 12 across the three apps, and 3 per IP per minute.</p>
             <label className="mt-4 flex items-start gap-2 text-sm leading-6"><input type="checkbox" checked={aiConsent} onChange={(event) => setAiConsent(event.target.checked)} className="mt-1" /> I agree to send these fictional notes to Cloudflare Workers AI for this request. I will not send real patient or personal health information.</label>
             <button type="button" onClick={explainWithAI} disabled={!aiConsent || aiLoading} className="mt-4 rounded-lg bg-teal-700 px-5 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">{aiLoading ? 'Generating…' : 'Generate an AI-organized note'}</button>
             {aiError && <p className="mt-3 text-sm text-red-700" role="alert">{aiError}</p>}
