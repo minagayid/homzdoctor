@@ -102,7 +102,7 @@ export default function VisitSummaryPage() {
           <strong>Not for emergencies.</strong> If you or someone else may be having an emergency, such as severe breathing difficulty, severe chest pain, or sudden weakness, call your local emergency number now. This tool does not assess urgency and cannot rule out an emergency.
         </div>
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
-          <strong>Use fictional information only.</strong> This is an unaudited research prototype, not medical advice, diagnosis, or triage. Your entries stay in this browser. Open the optional Cloudflare AI explanation below only if you choose to send fictional notes to the API for one request; those notes are not saved by this feature and can be cleared here.
+          <strong>Use fictional information only.</strong> This is an unaudited research prototype, not medical advice, diagnosis, or triage. Your entries stay in this browser unless you choose the separate AI explanation below. If you opt in, only fictional notes are sent to Cloudflare Workers AI for that request; this feature does not save them, and you can clear them below.
         </div>
         <div className="mt-8 grid gap-6 lg:grid-cols-2 lg:items-start">
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="notes-heading">
@@ -133,19 +133,14 @@ export default function VisitSummaryPage() {
             {summary ? <div className="mt-6 whitespace-pre-wrap rounded-xl bg-slate-50 p-5 text-sm leading-7 text-slate-800" aria-live="polite">{summary}</div> : <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-6 py-14 text-center"><ClipboardList className="mx-auto h-8 w-8 text-slate-400" /><p className="mt-4 font-medium text-slate-700">Your summary will appear here</p><p className="mt-2 text-sm text-slate-500">Add fictional notes, or use the example, then create a summary.</p></div>}
             <p className="mt-5 text-xs leading-5 text-slate-500">This feature only organizes what you write. It does not interpret symptoms, check medicines, or recommend treatment.</p>
           </section>
-          <details className="mt-6 rounded-2xl border border-teal-200 bg-white shadow-sm lg:col-span-2">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 sm:px-7">
-              <span className="font-semibold text-teal-800">Optional Cloudflare AI explanation</span>
-              <span className="text-xs font-medium text-teal-700">Open API option</span>
-            </summary>
-            <div className="border-t border-teal-100 p-5 sm:p-7">
-              <p className="text-sm leading-6 text-slate-700">This sends only fictional notes to the model. It can organize wording; it cannot assess urgency, diagnose, or recommend care. Input limit: 1,200 characters. Demo quota: 8 per app per UTC day and 12 across all three apps.</p>
-              <label className="mt-4 flex items-start gap-2 text-sm leading-6"><input type="checkbox" checked={aiConsent} onChange={(event) => setAiConsent(event.target.checked)} className="mt-1" /> I agree to send these fictional notes to Cloudflare Workers AI for this request. I will not send real patient or personal health information.</label>
-              <button type="button" onClick={explainWithAI} disabled={!aiConsent || aiLoading} className="mt-4 rounded-lg bg-teal-700 px-5 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">{aiLoading ? 'Generating…' : 'Generate an AI-organized note'}</button>
-              {aiError && <p className="mt-3 text-sm text-red-700" role="alert">{aiError}</p>}
-              {aiSummary && <div className="mt-4 whitespace-pre-wrap rounded-xl border border-teal-200 bg-white p-5 text-sm leading-7 text-slate-800" aria-live="polite"><strong>Model output · organizational draft only</strong>{'\n'}{aiSummary}</div>}
-            </div>
-          </details>
+          <section className="mt-6 rounded-2xl border border-teal-200 bg-teal-50 p-5 shadow-sm sm:p-7" aria-labelledby="ai-summary-heading">
+            <h2 id="ai-summary-heading" className="text-xl font-semibold">Optional Cloudflare AI explanation</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-700">This sends only the fictional notes above to the selected model. It can organize wording; it cannot assess urgency, diagnose, or recommend care. Input limit: 1,200 combined characters. Free demo limit: 8 per app per UTC day, 12 across the three apps, and 3 per IP per minute.</p>
+            <label className="mt-4 flex items-start gap-2 text-sm leading-6"><input type="checkbox" checked={aiConsent} onChange={(event) => setAiConsent(event.target.checked)} className="mt-1" /> I agree to send these fictional notes to Cloudflare Workers AI for this request. I will not send real patient or personal health information.</label>
+            <button type="button" onClick={explainWithAI} disabled={!aiConsent || aiLoading} className="mt-4 rounded-lg bg-teal-700 px-5 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">{aiLoading ? 'Generating…' : 'Generate an AI-organized note'}</button>
+            {aiError && <p className="mt-3 text-sm text-red-700" role="alert">{aiError}</p>}
+            {aiSummary && <div className="mt-4 whitespace-pre-wrap rounded-xl border border-teal-200 bg-white p-5 text-sm leading-7 text-slate-800" aria-live="polite"><strong>Model output · organizational draft only</strong>{'\n'}{aiSummary}</div>}
+          </section>
         </div>
       </main>
     </div>
