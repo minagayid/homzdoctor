@@ -2,24 +2,12 @@
 
 from __future__ import annotations
 
-import os
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
 from io import BytesIO
 
+from api_test_environment import DATABASE_FILE
 from PIL import Image
-
-# Configure an isolated SQLite file before importing the application settings.
-_db_path = Path(tempfile.gettempdir()) / "homzdoctor-contract-tests.db"
-os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_db_path.as_posix()}"
-os.environ["DEBUG"] = "false"
-os.environ["ENVIRONMENT"] = "test"
-os.environ["SEED_DEMO_DATA"] = "false"
-# Remove any database from a prior interrupted run before the application creates its engine.
-_db_path.unlink(missing_ok=True)
-
 from fastapi.testclient import TestClient
 
 from main import app
@@ -34,10 +22,6 @@ class APIContractTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.client_context.__exit__(None, None, None)
-        try:
-            _db_path.unlink()
-        except FileNotFoundError:
-            pass
 
     def _register_and_login(self, email: str) -> dict[str, str]:
         registered = self.client.post(
@@ -59,7 +43,7 @@ class APIContractTests(unittest.TestCase):
     def _create_test_doctor_and_login(self, email: str) -> dict[str, str]:
         from core.security import hash_password
 
-        with sqlite3.connect(_db_path) as db:
+        with sqlite3.connect(DATABASE_FILE) as db:
             db.execute(
                 """INSERT INTO users (email, hashed_password, full_name, role, is_active)
                    VALUES (?, ?, ?, ?, ?)""",
@@ -75,7 +59,7 @@ class APIContractTests(unittest.TestCase):
 
     def test_deactivated_users_cannot_login_or_reuse_existing_tokens(self):
         headers = self._register_and_login("deactivated@example.test")
-        with sqlite3.connect(_db_path) as db:
+        with sqlite3.connect(DATABASE_FILE) as db:
             db.execute("UPDATE users SET is_active = 0 WHERE email = ?", ("deactivated@example.test",))
 
         existing_token = self.client.get("/api/v1/auth/me", headers=headers)

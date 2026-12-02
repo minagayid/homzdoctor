@@ -7,13 +7,13 @@ export type IntakeDecisions = Readonly<Partial<Record<number, IntakeSection>>>;
 
 type SampleLine = Readonly<{ text: string; section: IntakeSection }>;
 
-export const reportedBenchmark = {
+export const intakeBenchmark = {
   notebook: 'https://www.kaggle.com/code/minagayid/homzdoctor-expanded-bilingual-intake-gpu/output?scriptVersionId=377261123',
   version: '377261123',
   heldOut: 120,
   macroF1: { candidate: '0.8779', baseline: '0.7950' },
   arabicF1: { candidate: '0.8616', baseline: '0.7428' },
-  unassigned: 9,
+  unassignedFalsePlacements: 9,
 } as const;
 
 // Authored for this preview. These lines and their starting labels are not Kaggle outputs.

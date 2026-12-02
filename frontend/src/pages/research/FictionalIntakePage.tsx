@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PATHS } from '../../routes/paths';
-import { getIntakeLines, intakeSections, prepareIntakeHandoff, reportedBenchmark } from '../../features/fictionalIntake';
+import { getIntakeLines, intakeBenchmark, intakeSections, prepareIntakeHandoff } from '../../features/fictionalIntake';
 import type { IntakeDecisions, IntakeLocale, IntakeSection } from '../../features/fictionalIntake';
 import { getClinicianHandoff, reviewDemoHandoff, sendDemoHandoff } from '../../features/visitHandoff';
 import type { DemoClinician } from '../../features/visitHandoff';
@@ -9,9 +9,9 @@ import type { DemoClinician } from '../../features/visitHandoff';
 const copy = {
   en: {
     back: 'Back to visit notes', title: 'Fictional intake review', demo: 'Fictional simulation · browser session only',
-    benchmark: 'Reported E5 benchmark', heldOut: 'fictional held-out cases', unassigned: 'reported unassigned lines',
+    benchmark: 'E5 benchmark', heldOut: 'held-out fictional lines', falsePlacements: 'unassigned lines placed in the wrong section',
     overall: 'Overall macro F1', arabic: 'Arabic macro F1', candidate: 'E5', baseline: 'Baseline',
-    source: 'Kaggle run', provenance: 'Scores were supplied with the run reference. The row-level output was unavailable.',
+    source: 'Kaggle run', provenance: 'The saved Kaggle run provides aggregate scores. The example below uses authored practice lines.',
     sample: 'Authored practice example', sampleHelp: 'Practice rows have fixed starting labels. Choose a section for each unassigned line or explicitly keep it unassigned.',
     pending: 'Choose a section', choose: 'Review line', send: 'Simulate handoff to assigned clinician',
     patient: 'Fictional patient', assigned: 'Assigned mock clinician', other: 'Other mock clinician', role: 'Simulated view',
@@ -23,10 +23,10 @@ const copy = {
   },
   ar: {
     back: 'الرجوع لملاحظات الزيارة', title: 'مراجعة الملاحظات الخيالية', demo: 'محاكاة خيالية · داخل جلسة المتصفح فقط',
-    benchmark: 'النتائج المُبلّغ عنها لاختبار E5', heldOut: 'حالة خيالية في مجموعة الاختبار المستقلة',
-    unassigned: 'سطور مُبلّغ عنها من غير تصنيف', overall: 'متوسط F1 لكل اللغات', arabic: 'متوسط F1 بالعربي',
+    benchmark: 'نتائج اختبار E5', heldOut: 'سطر خيالي في مجموعة الاختبار المستقلة',
+    falsePlacements: 'سطور كان المفروض تفضل من غير تصنيف واتصنّفت بالخطأ', overall: 'متوسط F1 لكل اللغات', arabic: 'متوسط F1 بالعربي',
     candidate: 'E5', baseline: 'خط الأساس', source: 'تشغيل Kaggle',
-    provenance: 'الأرقام مرفقة بمرجع التشغيل. ملف النتائج لكل سطر ماكانش متاح.',
+    provenance: 'تشغيل Kaggle فيه النتائج الإجمالية. السطور اللي تحت أمثلة خيالية مكتوبة للمراجعة.',
     sample: 'مثال خيالي للتدريب على المراجعة', sampleHelp: 'التصنيف الأولي ثابت في المثال. اختار قسم لكل سطر من غير تصنيف أو أكّد إنك هتسيبه من غير تصنيف.',
     pending: 'اختار قسم', choose: 'راجع السطر', send: 'حاكِ التسليم للطبيب التجريبي المعيّن',
     patient: 'المريض الخيالي', assigned: 'الطبيب التجريبي المعيّن', other: 'طبيب تجريبي آخر', role: 'العرض التجريبي',
@@ -50,7 +50,7 @@ export default function FictionalIntakePage() {
   const [decisions, setDecisions] = useState<IntakeDecisions>({});
   const [handoff, setHandoff] = useState<Handoff | null>(null);
   const t = copy[locale];
-  const metrics = reportedBenchmark;
+  const metrics = intakeBenchmark;
   const lines = getIntakeLines(locale, decisions);
   const remaining = lines.filter(({ section, decision }) => section === 'unassigned' && !decision).length;
   const clinicianCase = handoff && view !== 'patient' ? getClinicianHandoff(handoff, view) : null;
@@ -85,7 +85,7 @@ export default function FictionalIntakePage() {
         </div>
         <section className={card} aria-labelledby="benchmark-heading">
           <h2 id="benchmark-heading" className="text-xl font-semibold">{t.benchmark}</h2>
-          <p className="mt-2 text-sm text-slate-700">{metrics.heldOut} {t.heldOut} · {metrics.unassigned} {t.unassigned}</p>
+          <p className="mt-2 text-sm text-slate-700">{metrics.heldOut} {t.heldOut} · {metrics.unassignedFalsePlacements} {t.falsePlacements}</p>
           <table className="mt-3 w-full text-start text-sm">
             <thead><tr className="border-b border-slate-200"><td /><th scope="col" className="p-2 text-start">{t.candidate}</th><th scope="col" className="p-2 text-start">{t.baseline}</th></tr></thead>
             <tbody>

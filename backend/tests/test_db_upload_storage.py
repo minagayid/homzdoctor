@@ -1,24 +1,13 @@
 """Database-backed upload storage (serverless mode) keeps the same contract."""
 
-import os
-import tempfile
 import unittest
-from pathlib import Path
+from unittest.mock import patch
 
-_db_path = Path(tempfile.gettempdir()) / "homzdoctor-dbstorage-tests.db"
-os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_db_path.as_posix()}"
-os.environ["DEBUG"] = "false"
-os.environ["ENVIRONMENT"] = "test"
-os.environ["UPLOAD_STORAGE"] = "database"
-_db_path.unlink(missing_ok=True)
-
+from api_test_environment import UPLOAD_DIRECTORY
 from fastapi.testclient import TestClient
 
 from main import app
 from core.config import settings
-
-settings.UPLOAD_STORAGE = "database"
-
 
 def _png_bytes() -> bytes:
     # 1x1 transparent PNG
@@ -30,6 +19,9 @@ def _png_bytes() -> bytes:
 
 
 class DatabaseStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(settings, "UPLOAD_STORAGE", "database"))
+
     def test_upload_record_and_reanalyze_from_database(self):
         with TestClient(app) as client:
             email = "dbstore-patient@example.com"
@@ -57,7 +49,7 @@ class DatabaseStorageTests(unittest.TestCase):
             self.assertEqual(upload.status_code, 200, upload.text)
             stored_name = upload.json()["filePath"].split("/", 1)[1]
             self.assertRegex(stored_name, r"^[0-9a-f]{32}\.png$")
-            self.assertFalse(Path("uploads", stored_name).exists(), "database mode must not write to disk")
+            self.assertFalse((UPLOAD_DIRECTORY / stored_name).exists(), "database mode must not write to disk")
 
             analyze = client.post("/api/v1/ai/analyze", json={"record_id": record_id}, headers=headers)
             self.assertEqual(analyze.status_code, 200, analyze.text)
