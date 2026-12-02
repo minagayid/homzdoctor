@@ -4,6 +4,7 @@ module.exports = {
     browser: true,
     es2022: true,
   },
+  globals: { __FICTIONAL_INTAKE_ENABLED__: 'readonly' },
   parser: '@typescript-eslint/parser',
   parserOptions: {
     ecmaVersion: 'latest',
