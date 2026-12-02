@@ -3,6 +3,7 @@ export const PATHS = {
   // Public marketing site
   landing: '/',
   visitSummary: '/visit-summary',
+  fictionalIntake: '/research/fictional-intake',
 
   // Authenticated app (mounted under /app)
   dashboard: '/app',

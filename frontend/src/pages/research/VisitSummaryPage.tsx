@@ -5,6 +5,7 @@ import { ArrowLeft, ClipboardList, Copy, RotateCcw, Sparkles } from 'lucide-reac
 import { EMPTY_NOTES, EXAMPLE_NOTES, makeVisitSummary } from '../../features/visitSummary';
 import { ARABIC_EXAMPLE_NOTES } from '../../features/visitHandoff';
 import VisitHandoffPanel from './VisitHandoffPanel';
+import { PATHS } from '../../routes/paths';
 import type { VisitNotes } from '../../features/visitSummary';
 
 const FIELDS: { key: keyof VisitNotes; label: string; hint: string; placeholder: string }[] = [
@@ -111,6 +112,9 @@ export default function VisitSummaryPage() {
           <p className="mb-3 text-sm font-semibold uppercase tracking-wider text-teal-700">Research prototype</p>
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Prepare notes for a visit</h1>
           <p className="mt-4 text-lg leading-7 text-slate-600">Turn a fictional example into an organized set of notes to discuss with a clinician.</p>
+          {__FICTIONAL_INTAKE_ENABLED__ && (
+            <Link className="mt-3 inline-block font-medium text-teal-700 underline" to={PATHS.fictionalIntake}>Review fictional intake lines</Link>
+          )}
         </div>
         <div role="note" className="mt-7 rounded-xl border border-red-200 bg-red-50 p-4 text-sm leading-6 text-red-900">
           <strong>Not for emergencies.</strong> If you or someone else may be having an emergency, such as severe breathing difficulty, severe chest pain, or sudden weakness, call your local emergency number now. This tool does not assess urgency and cannot rule out an emergency.

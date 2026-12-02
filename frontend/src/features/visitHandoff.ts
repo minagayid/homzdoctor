@@ -27,19 +27,18 @@ export const MOCK_REQUESTS: { id: MockRequest; label: string }[] = [
 ];
 
 export function startDemoHandoff(summary: string): DemoHandoff | null {
-  const supplied = summary.trim();
-  return supplied ? { summary: supplied, sent: false, reviewed: false, requests: [] } : null;
+  return summary.trim() ? { summary, sent: false, reviewed: false, requests: [] } : null;
 }
 
-export function sendDemoHandoff(handoff: DemoHandoff): DemoHandoff {
+export function sendDemoHandoff<T extends DemoHandoff>(handoff: T): T {
   return handoff.sent ? handoff : { ...handoff, sent: true };
 }
 
-export function getClinicianHandoff(handoff: DemoHandoff, clinician: DemoClinician): DemoHandoff | null {
+export function getClinicianHandoff<T extends DemoHandoff>(handoff: T, clinician: DemoClinician): T | null {
   return handoff.sent && clinician === 'assigned' ? handoff : null;
 }
 
-export function reviewDemoHandoff(handoff: DemoHandoff, clinician: DemoClinician): DemoHandoff {
+export function reviewDemoHandoff<T extends DemoHandoff>(handoff: T, clinician: DemoClinician): T {
   return getClinicianHandoff(handoff, clinician) && !handoff.reviewed
     ? { ...handoff, reviewed: true } : handoff;
 }

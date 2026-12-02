@@ -3,6 +3,7 @@ import { Layout } from '../components/layout/Layout';
 import { RequireAuth } from '../components/auth/RequireAuth';
 import { PATHS } from './paths';
 import LandingPage from '../pages/landing/LandingPage';
+import FictionalIntakePage from '../pages/research/FictionalIntakePage';
 import VisitSummaryPage from '../pages/research/VisitSummaryPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { DoctorDashboardPage } from '../pages/doctor/DoctorDashboardPage';
@@ -24,6 +25,9 @@ export function AppRoutes() {
       {/* Public marketing landing */}
       <Route path={PATHS.landing} element={<LandingPage />} />
       <Route path={PATHS.visitSummary} element={<VisitSummaryPage />} />
+      {__FICTIONAL_INTAKE_ENABLED__ && (
+        <Route path={PATHS.fictionalIntake} element={<FictionalIntakePage />} />
+      )}
 
       {/* Authenticated app shell (mounted under /app, guarded by RequireAuth) */}
       <Route element={<RequireAuth />}>
