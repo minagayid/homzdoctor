@@ -6,7 +6,9 @@ doctor-review queue. The draft is never a diagnosis, never a treatment
 decision, and never overrides the deterministic Safety Engine v1: triage
 still comes only from ``services.safety_engine``.
 
-Model choice (verified 2026-12-04 against the live HF API):
+Model choice (verified 2026-12-04 against the live HF API, using the
+expanded ``inferenceProviderMapping`` — the field huggingface_hub's auto
+provider selection actually reads):
 - ``google/medgemma-4b-it`` is NOT deployed by any Inference Provider
   (``inference: null``) and Mina's account has not accepted its gated
   licence (file resolve → 403). It cannot run hosted, free or otherwise,
@@ -14,17 +16,23 @@ Model choice (verified 2026-12-04 against the live HF API):
 - None of Mina's own models fits medical intake guidance (ELLM is a
   calibration/abstention model, NCBI is a genomics MLM, the patent adapter
   is patents, ProCAD is dental 3D reconstruction).
-- ``aaditya/Llama3-OpenBioLLM-8B`` looked deployed (``inference: "warm"``)
-  but ships NO chat template in its tokenizer_config, so ``chat_completion``
-  fails on the provider — live test 2026-12-04 returned ``model_error`` in
-  0.6 s. (The earlier "inferenceProviderMapping is EMPTY" reading was
-  wrong: that field is not returned by the model API endpoint at all.)
-- The default is therefore ``Qwen/Qwen2.5-7B-Instruct``: ungated, deployed
-  warm, ships a ChatML chat template, and widely served on Inference
-  Providers. It is a general instruct model, not medical-tuned — the prompt
-  below already restricts it to general information only, no diagnosis.
-  ``meta-llama/Llama-3.1-8B-Instruct`` is warm too but gated (manual Llama
-  licence the account may not have accepted), so it is not the default.
+- ``inference: "warm"`` is NOT proof a model is served: the expanded
+  mapping is EMPTY for ``aaditya/Llama3-OpenBioLLM-8B`` and for
+  ``Qwen/Qwen2.5-7B/14B/32B-Instruct`` (and for Phi-3, Mistral-7B,
+  BioMistral, Meditron, Gemma-2, SmolLM2). With an empty mapping,
+  huggingface_hub's auto selection does ``next(iter(mapping))`` and raises
+  ``StopIteration`` — that is the 0.6 s ``model_error`` both earlier live
+  tests hit, not a missing chat template (the earlier chat-template theory
+  was wrong). The corrected earlier claim: the mapping field is absent from
+  the unexpanded model endpoint, which is why it looked "empty" at first.
+- Llama-3.1/3.2/3.3-Instruct DO have live providers — but the account has
+  NOT accepted the Llama licence (file resolve → 403), so they are
+  unusable until Mina accepts it on huggingface.co.
+- The default is therefore ``openai/gpt-oss-20b``: ungated (Apache-2.0),
+  FIVE live conversational providers (amazon-bedrock, coreweave,
+  deepinfra, parasail, primeintellect), verified 2026-12-04. It is a
+  general instruct model, not medical-tuned — the prompt below already
+  restricts it to general information only, no diagnosis.
 
 Failure mode is always explicit: no token, missing library, provider error
 or timeout all return ``status: "unavailable"`` — never a silent fallback
@@ -46,7 +54,7 @@ from core.config import settings
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MEDICAL_MODEL = "Qwen/Qwen2.5-7B-Instruct"
+DEFAULT_MEDICAL_MODEL = "openai/gpt-oss-20b"
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -139,6 +147,10 @@ _NOT_SERVED_MARKERS = (
     "does not support chat",
     "chat completions are not supported",
     "is not supported by",
+    # huggingface_hub auto provider selection does next(iter(mapping)) on
+    # the model's inferenceProviderMapping; an empty mapping raises
+    # StopIteration, which asyncio surfaces as this RuntimeError.
+    "stopiteration",
 )
 
 

@@ -94,12 +94,15 @@ class Settings(BaseSettings):
     HF_VLM_MODEL: str = "Qwen/Qwen2.5-VL-7B-Instruct"
 
     # Piece 2 — model draft guidance (HF Inference Providers). The default is
-    # Qwen/Qwen2.5-7B-Instruct: ungated, deployed warm, ships a chat template
-    # (verified 2026-12-04). aaditya/Llama3-OpenBioLLM-8B is warm for
-    # text-generation but ships NO chat template, so chat_completion fails on
-    # the provider (live test 2026-12-04: model_error). MedGemma is NOT served
-    # by any Inference Provider, so it cannot be the hosted default.
-    HF_MEDICAL_MODEL: str = "Qwen/Qwen2.5-7B-Instruct"
+    # openai/gpt-oss-20b: ungated (Apache-2.0), FIVE live conversational
+    # providers (amazon-bedrock, coreweave, deepinfra, parasail,
+    # primeintellect), verified 2026-12-04 via the expanded
+    # inferenceProviderMapping. Do NOT trust bare `inference: "warm"` — the
+    # mapping is EMPTY for OpenBioLLM-8B and Qwen2.5-7B/14B/32B, which makes
+    # huggingface_hub raise StopIteration in auto provider selection.
+    # MedGemma is NOT served by any Inference Provider; Llama models have
+    # live providers but the account has not accepted the Llama licence.
+    HF_MEDICAL_MODEL: str = "openai/gpt-oss-20b"
     HF_GUIDANCE_TIMEOUT: int = 25
     HF_GUIDANCE_MAX_TOKENS: int = 400
     GOOGLE_MAPS_API_KEY: str = ""

@@ -174,13 +174,34 @@ class ModelGuidanceServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["reason"], "model_not_served")
 
+    def test_empty_provider_mapping_is_not_served(self):
+        # huggingface_hub auto selection does next(iter(mapping)) on the
+        # model's inferenceProviderMapping; an empty mapping raises
+        # StopIteration, which asyncio surfaces as this RuntimeError.
+        client = _FakeClient(
+            fail=RuntimeError(
+                "StopIteration interacts badly with generators and cannot "
+                "be raised into a Future"
+            )
+        )
+        service = guidance.ModelGuidanceService(token="test-token", client=client)
+        result = asyncio.run(
+            service.generate_draft(
+                intake={"symptoms": [], "vitals": {}, "riskFactors": [], "notes": ""},
+                state="LOW_RISK_INFORMATION_ONLY",
+            )
+        )
+        self.assertEqual(result["reason"], "model_not_served")
+
     def test_default_model_is_a_served_chat_templated_model(self):
-        # OpenBioLLM-8B is warm for text-generation but ships no chat
-        # template, so chat_completion fails on the provider (live test
-        # 2026-12-04). The default must be a model that is warm, ungated,
-        # and ships a chat template: Qwen2.5-7B-Instruct.
+        # The default must be a model with a NON-EMPTY expanded
+        # inferenceProviderMapping and no licence gate: openai/gpt-oss-20b
+        # has five live conversational providers (verified 2026-12-04).
+        # Bare `inference: "warm"` is not proof — OpenBioLLM-8B and
+        # Qwen2.5-7B-Instruct are "warm" with EMPTY mappings, which is why
+        # both failed live with model_error.
         service = guidance.ModelGuidanceService(token="test-token", client=_FakeClient())
-        self.assertEqual(service.model, "Qwen/Qwen2.5-7B-Instruct")
+        self.assertEqual(service.model, "openai/gpt-oss-20b")
 
     def test_timeout_is_unavailable(self):
         client = _FakeClient(sleep=2.0)
