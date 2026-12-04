@@ -44,6 +44,7 @@ from services.safety_engine import (
     assess as safety_assess,
     unavailable_assessment,
 )
+from services.model_guidance import get_model_guidance_service
 from core.config import BASE_DIR, settings
 from core.file_storage import DatabaseFileStore, LocalFileStore, UploadValidationError, is_generated_name
 from core.policy import registration_role, validate_record_update
@@ -1246,10 +1247,17 @@ async def check_escalation(
 
 
 # --- Piece 1: synthetic intake + deterministic safety triage ----------------
-# Synthetic cases only. No diagnosis, no prescriptions, no live model: the
-# intake is judged by the versioned deterministic rules in
-# services/safety_engine.py and routed to the doctor-review queue as an
-# UNVERIFIED pre-consult summary.
+# Synthetic cases only. No diagnosis, no prescriptions: the intake is judged
+# by the versioned deterministic rules in services/safety_engine.py and
+# routed to the doctor-review queue as an UNVERIFIED pre-consult summary.
+#
+# --- Piece 2: model draft guidance (opt-in, on request) --------------------
+# POST /intake/{record_id}/model-draft asks a hosted medical-tuned model
+# (services/model_guidance.py) for a short draft of general information,
+# stored on the record and appended to the doctor-facing summary, labelled
+# UNVERIFIED. The model never changes the safety state and is skipped for
+# EMERGENCY_NOW; when it cannot be reached the draft is explicitly
+# unavailable and the deterministic summary stands on its own.
 
 INTAKE_RECORD_TYPE = "symptom_intake"
 INTAKE_NO_FILE = "synthetic-intake/no-file"
@@ -1413,6 +1421,36 @@ def _build_intake_summary(
     return "\n".join(lines)
 
 
+_DRAFT_SECTION_START = "--- AI DRAFT GUIDANCE (UNVERIFIED — REQUIRES DOCTOR REVIEW) ---"
+_DRAFT_SECTION_END = "--- END AI DRAFT ---"
+
+
+def _with_model_draft_section(summary: str, draft: dict) -> str:
+    """Append (or replace) the labelled model-draft section of a summary.
+
+    Only a successful draft is written into the doctor-facing text; an
+    unavailable or skipped draft lives only in the record metadata, so the
+    deterministic summary is never diluted by a failure note.
+    """
+    text = summary or ""
+    start = text.find(_DRAFT_SECTION_START)
+    if start != -1:
+        end = text.find(_DRAFT_SECTION_END, start)
+        cut = (end + len(_DRAFT_SECTION_END)) if end != -1 else len(text)
+        text = text[:start].rstrip() + text[cut:]
+        text = text.rstrip()
+    if draft.get("status") != "ok" or not (draft.get("text") or "").strip():
+        return text
+    section = (
+        f"\n\n{_DRAFT_SECTION_START}\n"
+        f"Model: {draft.get('model', '?')} (draft only — general information, "
+        f"not a diagnosis, not a treatment decision)\n"
+        f"{draft['text'].strip()}\n"
+        f"{_DRAFT_SECTION_END}"
+    )
+    return (text.rstrip() + section) if text.strip() else section.lstrip("\n")
+
+
 def _intake_to_dict(payload: IntakeCreate) -> dict:
     """Normalise a validated intake payload to plain JSON-ready data."""
     return {
@@ -1519,6 +1557,7 @@ async def submit_intake(
         ),
         "summary": record.findings,
         "labels": INTAKE_LABELS,
+        "modelDraft": {"status": "not_requested"},
         "intake": intake,
         "createdAt": record.created_at,
     }
@@ -1572,8 +1611,71 @@ async def get_intake(
         "emergency": (metadata.get("safety") or {}).get("state") == EMERGENCY_NOW,
         "summary": record.findings,
         "labels": metadata.get("labels", INTAKE_LABELS),
+        "modelDraft": metadata.get("modelDraft", {"status": "not_requested"}),
         "intake": metadata.get("intake", {}),
         "status": record.status,
         "doctorReviewed": record.doctor_reviewed,
         "createdAt": record.created_at,
+    }
+
+
+@router.post("/intake/{record_id}/model-draft")
+async def request_model_draft(
+    record_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user),
+):
+    """Request an AI draft of general information for a synthetic intake.
+
+    Piece 2. The owning patient or a doctor may request it; anyone else gets
+    404 (no existence leak). The deterministic safety state is never
+    re-judged or changed here — the draft is appended to the doctor-facing
+    summary as explicitly UNVERIFIED text, or recorded as unavailable when
+    the model cannot be reached. EMERGENCY_NOW intakes skip the model
+    entirely: emergency guidance already given is the only correct output.
+    """
+    record = (
+        await db.execute(
+            select(MedicalRecordModel).where(
+                MedicalRecordModel.id == record_id,
+                MedicalRecordModel.record_type == INTAKE_RECORD_TYPE,
+            )
+        )
+    ).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Intake not found")
+    if current_user.role not in ("doctor", "admin") and record.patient_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Intake not found")
+
+    metadata = dict(record.file_metadata or {})
+    intake = metadata.get("intake") or {}
+    safety = metadata.get("safety") or {}
+    state = safety.get("state")
+
+    if state == EMERGENCY_NOW:
+        draft: dict = {
+            "status": "skipped",
+            "model": None,
+            "text": None,
+            "reason": "emergency_state",
+        }
+    else:
+        draft = await get_model_guidance_service().generate_draft(
+            intake=intake,
+            state=state,
+            matched_rules=safety.get("matchedRules") or [],
+            language=intake.get("language") or "en",
+        )
+
+    metadata["modelDraft"] = draft
+    record.file_metadata = metadata
+    record.findings = _with_model_draft_section(record.findings or "", draft)
+    await db.commit()
+    await db.refresh(record)
+    return {
+        "recordId": record.id,
+        "state": state,
+        "modelDraft": draft,
+        "summary": record.findings,
+        "labels": metadata.get("labels", INTAKE_LABELS),
     }

@@ -154,6 +154,12 @@ export type IntakeStrings = {
   againButton: string;
   viewRecordsButton: string;
   recordedNote: string;
+  modelDraftTitle: string;
+  modelDraftRequestButton: string;
+  modelDraftRequesting: string;
+  modelDraftUnavailable: string;
+  modelDraftSkipped: string;
+  modelDraftNote: string;
   rule_E01: string;
   rule_E02: string;
   rule_E03: string;
@@ -269,6 +275,15 @@ export const INTAKE_STRINGS: Record<IntakeLocale, IntakeStrings> = {
     againButton: 'New intake',
     viewRecordsButton: 'View my records',
     recordedNote: 'Your intake was recorded and sent for doctor review.',
+    modelDraftTitle: 'AI draft guidance',
+    modelDraftRequestButton: 'Request AI draft guidance',
+    modelDraftRequesting: 'Requesting AI draft…',
+    modelDraftUnavailable:
+      'The AI model could not be reached. No draft was produced — the doctor will review your intake from the safety summary.',
+    modelDraftSkipped:
+      'No AI draft is produced for emergencies — follow the emergency guidance above.',
+    modelDraftNote:
+      'Draft only — general information, not a diagnosis. A doctor must review it.',
     rule_E01: 'Chest pain or pressure',
     rule_E02: 'Difficulty breathing',
     rule_E03: 'Possible stroke signs',
@@ -374,6 +389,15 @@ export const INTAKE_STRINGS: Record<IntakeLocale, IntakeStrings> = {
     againButton: 'إدخال جديد',
     viewRecordsButton: 'عرض سجلاتي',
     recordedNote: 'تم تسجيل ما أدخلته وإرساله لمراجعة الطبيب.',
+    modelDraftTitle: 'مسودة إرشادات الذكاء الاصطناعي',
+    modelDraftRequestButton: 'اطلب مسودة إرشادات من الذكاء الاصطناعي',
+    modelDraftRequesting: 'جارٍ طلب المسودة…',
+    modelDraftUnavailable:
+      'تعذر الوصول إلى نموذج الذكاء الاصطناعي. لم يتم إعداد مسودة — وسيراجع الطبيب ما أدخلته من ملخص السلامة.',
+    modelDraftSkipped:
+      'لا تُعد مسودة ذكاء اصطناعي في حالات الطوارئ — اتبع إرشادات الطوارئ أعلاه.',
+    modelDraftNote:
+      'مسودة فقط — معلومات عامة وليست تشخيصاً. يجب أن يراجعها طبيب.',
     rule_E01: 'ألم أو ضغط في الصدر',
     rule_E02: 'صعوبة في التنفس',
     rule_E03: 'علامات محتملة لجلطة دماغية',
@@ -487,6 +511,15 @@ export const INTAKE_STRINGS: Record<IntakeLocale, IntakeStrings> = {
     againButton: 'Nuevo registro',
     viewRecordsButton: 'Ver mis registros',
     recordedNote: 'Su registro se guardó y se envió para revisión médica.',
+    modelDraftTitle: 'Borrador de orientación de la IA',
+    modelDraftRequestButton: 'Solicitar borrador de orientación de la IA',
+    modelDraftRequesting: 'Solicitando borrador de la IA…',
+    modelDraftUnavailable:
+      'No se pudo contactar con el modelo de IA. No se generó ningún borrador: el médico revisará su formulario desde el resumen de seguridad.',
+    modelDraftSkipped:
+      'No se genera borrador de IA en emergencias: siga las indicaciones de emergencia anteriores.',
+    modelDraftNote:
+      'Solo un borrador: información general, no un diagnóstico. Un médico debe revisarlo.',
     rule_E01: 'Dolor u opresión en el pecho',
     rule_E02: 'Dificultad para respirar',
     rule_E03: 'Posibles signos de ictus',
@@ -600,6 +633,15 @@ export const INTAKE_STRINGS: Record<IntakeLocale, IntakeStrings> = {
     againButton: 'Neue Erfassung',
     viewRecordsButton: 'Meine Akten ansehen',
     recordedNote: 'Ihre Erfassung wurde gespeichert und zur ärztlichen Prüfung gesendet.',
+    modelDraftTitle: 'KI-Entwurf zur Orientierung',
+    modelDraftRequestButton: 'KI-Entwurf anfordern',
+    modelDraftRequesting: 'KI-Entwurf wird angefordert…',
+    modelDraftUnavailable:
+      'Das KI-Modell war nicht erreichbar. Es wurde kein Entwurf erstellt — der Arzt prüft Ihre Angaben anhand der Sicherheitszusammenfassung.',
+    modelDraftSkipped:
+      'In Notfällen wird kein KI-Entwurf erstellt — befolgen Sie die Notfallhinweise oben.',
+    modelDraftNote:
+      'Nur ein Entwurf — allgemeine Informationen, keine Diagnose. Ein Arzt muss ihn prüfen.',
     rule_E01: 'Brustschmerzen oder Druckgefühl in der Brust',
     rule_E02: 'Atembeschwerden',
     rule_E03: 'Mögliche Schlaganfallzeichen',
@@ -711,6 +753,15 @@ export const INTAKE_STRINGS: Record<IntakeLocale, IntakeStrings> = {
     againButton: 'Новый опрос',
     viewRecordsButton: 'Мои записи',
     recordedNote: 'Ваша запись сохранена и отправлена на проверку врачу.',
+    modelDraftTitle: 'Черновик рекомендаций ИИ',
+    modelDraftRequestButton: 'Запросить черновик рекомендаций ИИ',
+    modelDraftRequesting: 'Запрос черновика ИИ…',
+    modelDraftUnavailable:
+      'Не удалось связаться с моделью ИИ. Черновик не создан — врач рассмотрит ваше обращение по сводке безопасности.',
+    modelDraftSkipped:
+      'В экстренных случаях черновик ИИ не создаётся — следуйте указаниям выше.',
+    modelDraftNote:
+      'Только черновик — общая информация, а не диагноз. Его должен проверить врач.',
     rule_E01: 'Боль или давление в груди',
     rule_E02: 'Затруднённое дыхание',
     rule_E03: 'Возможные признаки инсульта',
@@ -814,6 +865,13 @@ export const INTAKE_STRINGS: Record<IntakeLocale, IntakeStrings> = {
     againButton: '新的登记',
     viewRecordsButton: '查看我的记录',
     recordedNote: '您的登记已保存并发送给医生审核。',
+    modelDraftTitle: 'AI 指导草稿',
+    modelDraftRequestButton: '请求 AI 指导草稿',
+    modelDraftRequesting: '正在请求 AI 草稿…',
+    modelDraftUnavailable:
+      '无法连接到 AI 模型。未生成草稿——医生将根据安全摘要审核您的填报内容。',
+    modelDraftSkipped: '紧急情况下不生成 AI 草稿——请遵循上方的紧急指引。',
+    modelDraftNote: '仅为草稿——一般信息，不是诊断。须由医生审核。',
     rule_E01: '胸痛或胸闷',
     rule_E02: '呼吸困难',
     rule_E03: '疑似中风征兆',
@@ -923,6 +981,15 @@ export const INTAKE_STRINGS: Record<IntakeLocale, IntakeStrings> = {
     againButton: 'नई प्रविष्टि',
     viewRecordsButton: 'मेरे रिकॉर्ड देखें',
     recordedNote: 'आपकी प्रविष्टि सहेज ली गई है और डॉक्टर की समीक्षा के लिए भेज दी गई है।',
+    modelDraftTitle: 'AI मार्गदर्शन मसौदा',
+    modelDraftRequestButton: 'AI मार्गदर्शन मसौदा माँगें',
+    modelDraftRequesting: 'AI मसौदा माँगा जा रहा है…',
+    modelDraftUnavailable:
+      'AI मॉडल से संपर्क नहीं हो सका। कोई मसौदा नहीं बना — डॉक्टर आपकी जानकारी सुरक्षा सारांश से जाँचेंगे।',
+    modelDraftSkipped:
+      'आपात स्थिति में AI मसौदा नहीं बनता — ऊपर दिए गए आपात निर्देशों का पालन करें।',
+    modelDraftNote:
+      'केवल मसौदा — सामान्य जानकारी, निदान नहीं। डॉक्टर को इसकी जाँच करनी चाहिए।',
     rule_E01: 'सीने में दर्द या दबाव',
     rule_E02: 'सांस लेने में कठिनाई',
     rule_E03: 'स्ट्रोक के संभावित संकेत',
