@@ -9,8 +9,11 @@ when the model cannot be reached. No network, no token, no real patient data
 from __future__ import annotations
 
 import asyncio
+import io
+import json
 import os
 import sqlite3
+import urllib.error
 import tempfile
 import unittest
 from pathlib import Path
@@ -209,18 +212,87 @@ class ModelGuidanceServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["reason"], "model_not_served")
 
+    def test_router_call_returns_ok_without_a_client_library(self):
+        # Production path: no injected client, plain HTTPS to the router.
+        # The installed huggingface_hub 0.36.2 builds stale /{provider}
+        # router URLs, so the service calls the router directly.
+        body = json.dumps(
+            {"choices": [{"message": {"content": "  General information draft. "}}]}
+        ).encode()
+        seen = {}
+
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return body
+
+        def _fake_urlopen(req, timeout=None):
+            seen["url"] = req.full_url
+            seen["model"] = json.loads(req.data.decode())["model"]
+            return _Resp()
+
+        service = guidance.ModelGuidanceService(token="test-token")
+        with mock.patch("urllib.request.urlopen", _fake_urlopen):
+            result = asyncio.run(
+                service.generate_draft(
+                    intake={"symptoms": [], "vitals": {}, "riskFactors": [], "notes": ""},
+                    state="LOW_RISK_INFORMATION_ONLY",
+                )
+            )
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["text"], "General information draft.")
+        self.assertEqual(seen["url"], "https://router.huggingface.co/v1/chat/completions")
+        self.assertEqual(seen["model"], "openai/gpt-oss-120b")
+
+    def test_router_http_error_surfaces_status_in_detail(self):
+        def _fail(req, timeout=None):
+            raise urllib.error.HTTPError(
+                req.full_url, 402, "Payment Required", {}, io.BytesIO(b"credits exhausted")
+            )
+
+        service = guidance.ModelGuidanceService(token="test-token")
+        with mock.patch("urllib.request.urlopen", _fail):
+            result = asyncio.run(
+                service.generate_draft(
+                    intake={"symptoms": [], "vitals": {}, "riskFactors": [], "notes": ""},
+                    state="LOW_RISK_INFORMATION_ONLY",
+                )
+            )
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["reason"], "model_error")
+        self.assertIn("402", result["detail"])
+
+    def test_router_404_is_not_served(self):
+        def _fail(req, timeout=None):
+            raise urllib.error.HTTPError(
+                req.full_url, 404, "Not Found", {}, io.BytesIO(b"model not found")
+            )
+
+        service = guidance.ModelGuidanceService(token="test-token")
+        with mock.patch("urllib.request.urlopen", _fail):
+            result = asyncio.run(
+                service.generate_draft(
+                    intake={"symptoms": [], "vitals": {}, "riskFactors": [], "notes": ""},
+                    state="LOW_RISK_INFORMATION_ONLY",
+                )
+            )
+        self.assertEqual(result["reason"], "model_not_served")
+
     def test_default_model_is_a_served_chat_templated_model(self):
         # The default must be a model with a NON-EMPTY expanded
-        # inferenceProviderMapping, no licence gate, AND an explicit
-        # provider that is both live for the model and supported by the
-        # installed client: openai/gpt-oss-120b on together (verified
-        # 2026-12-04). Bare `inference: "warm"` is not proof — OpenBioLLM-8B
-        # and Qwen2.5-7B-Instruct are "warm" with EMPTY mappings, and
-        # gpt-oss-20b failed live because auto picked amazon-bedrock,
-        # which the client does not support.
+        # inferenceProviderMapping and no licence gate: openai/gpt-oss-120b
+        # is live on ten conversational providers (verified 2026-12-04).
+        # Bare `inference: "warm"` is not proof — OpenBioLLM-8B and
+        # Qwen2.5-7B-Instruct are "warm" with EMPTY mappings, and
+        # gpt-oss-20b failed live because huggingface_hub's auto selection
+        # picked amazon-bedrock, which the installed client does not know.
         service = guidance.ModelGuidanceService(token="test-token", client=_FakeClient())
         self.assertEqual(service.model, "openai/gpt-oss-120b")
-        self.assertEqual(service.provider, "together")
 
     def test_timeout_is_unavailable(self):
         client = _FakeClient(sleep=2.0)

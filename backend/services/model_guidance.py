@@ -34,14 +34,22 @@ provider selection actually reads):
 - Llama-3.1/3.2/3.3-Instruct DO have live providers — but the account has
   NOT accepted the Llama licence (file resolve → 403), so they are
   unusable until Mina accepts it on huggingface.co.
-- The default is therefore ``openai/gpt-oss-120b`` on explicit provider
-  ``together``: ungated (Apache-2.0), live on ten conversational providers
-  including together, cerebras and nebius (all supported by the client),
-  verified 2026-12-04. It is a general instruct model, not medical-tuned
-  — the prompt below already restricts it to general information only, no
-  diagnosis.
+- The default is therefore ``openai/gpt-oss-120b``: ungated (Apache-2.0),
+  live on ten conversational providers (amazon-bedrock, baseten,
+  cerebras, coreweave, deepinfra, digitalocean, nebius, parasail,
+  primeintellect, together), verified 2026-12-04. It is a general
+  instruct model, not medical-tuned — the prompt below already restricts
+  it to general information only, no diagnosis.
+- The call goes DIRECTLY to the router's OpenAI-compatible endpoint
+  (``https://router.huggingface.co/v1/chat/completions``) over plain
+  HTTPS with the HF token; the router auto-selects a healthy provider
+  from the model's live mapping. The installed huggingface_hub 0.36.2
+  is NOT used for this call: it builds stale ``/{provider}`` router
+  URLs (``https://router.huggingface.co/together/...``) that the live
+  router rejects ("Direct requests to /together are no longer
+  supported"), and its auto selection is broken as described above.
 
-Failure mode is always explicit: no token, missing library, provider error
+Failure mode is always explicit: no token, router error, provider error
 or timeout all return ``status: "unavailable"`` — never a silent fallback
 and never a reassuring answer. A provider error that means "this model is
 not served at all" gets the distinct reason ``model_not_served`` plus the
@@ -53,8 +61,11 @@ entirely for ``EMERGENCY_NOW`` intakes (emergency guidance already given).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
+import urllib.error
+import urllib.request
 from typing import Any, Dict, List, Optional
 
 from core.config import settings
@@ -62,9 +73,6 @@ from core.config import settings
 logger = logging.getLogger(__name__)
 
 DEFAULT_MEDICAL_MODEL = "openai/gpt-oss-120b"
-# Explicit provider — never "auto": auto takes the first provider in the
-# model's mapping, which the installed client may not support at all.
-DEFAULT_INFERENCE_PROVIDER = "together"
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -158,6 +166,7 @@ _NOT_SERVED_MARKERS = (
     "chat completions are not supported",
     "is not supported by",
     "not supported",
+    "http 404",
     # huggingface_hub auto provider selection does next(iter(mapping)) on
     # the model's inferenceProviderMapping; an empty mapping raises
     # StopIteration, which asyncio surfaces as this RuntimeError.
@@ -192,14 +201,10 @@ class ModelGuidanceService:
         model: Optional[str] = None,
         timeout: Optional[int] = None,
         max_tokens: Optional[int] = None,
-        provider: Optional[str] = None,
         client: Any = None,
     ) -> None:
         self.token = token if token is not None else settings.HF_TOKEN
         self.model = model or settings.HF_MEDICAL_MODEL or DEFAULT_MEDICAL_MODEL
-        self.provider = (
-            provider or settings.HF_INFERENCE_PROVIDER or DEFAULT_INFERENCE_PROVIDER
-        )
         self.timeout = timeout if timeout is not None else settings.HF_GUIDANCE_TIMEOUT
         self.max_tokens = (
             max_tokens if max_tokens is not None else settings.HF_GUIDANCE_MAX_TOKENS
@@ -210,33 +215,70 @@ class ModelGuidanceService:
     def configured(self) -> bool:
         return bool(self.token)
 
-    def _build_client(self) -> Any:
-        if self._client is not None:
-            return self._client
+    def _router_chat_completion(self, messages: List[Dict[str, str]]) -> str:
+        """Call the HF router's OpenAI-compatible endpoint directly.
+
+        Plain HTTPS, no huggingface_hub: the installed 0.36.2 builds stale
+        ``/{provider}`` router URLs that the live router rejects. The router
+        auto-selects a healthy provider from the model's live mapping.
+        Raises ModelGuidanceUnavailable with the router's status + message.
+        """
+        payload = json.dumps(
+            {
+                "model": self.model,
+                "messages": messages,
+                "max_tokens": self.max_tokens,
+                "temperature": 0.2,
+                "top_p": 0.9,
+                "stream": False,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            "https://router.huggingface.co/v1/chat/completions",
+            data=payload,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Content-Type": "application/json",
+            },
+        )
         try:
-            from huggingface_hub import InferenceClient  # type: ignore
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "replace")[:500]
+            raise ModelGuidanceUnavailable(
+                f"router HTTP {exc.code}: {body}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise ModelGuidanceUnavailable(
+                f"router unreachable: {exc.reason}"
+            ) from exc
+        try:
+            text = data["choices"][0]["message"]["content"]
         except Exception as exc:
             raise ModelGuidanceUnavailable(
-                "huggingface_hub is not installed"
+                f"unexpected router response: {str(data)[:200]}"
             ) from exc
-        return InferenceClient(
-            token=self.token, timeout=self.timeout, provider=self.provider
-        )
+        return (text or "").strip()
 
     def _complete(self, messages: List[Dict[str, str]]) -> str:
-        client = self._build_client()
-        completion = client.chat_completion(
-            model=self.model,
-            messages=messages,
-            max_tokens=self.max_tokens,
-            temperature=0.2,
-            top_p=0.9,
-        )
-        try:
-            text = completion.choices[0].message.content
-        except Exception:
-            text = str(completion)
-        return (text or "").strip()
+        # Injected client (tests) keeps the old chat_completion shape;
+        # production always goes through the router directly.
+        if self._client is not None:
+            completion = self._client.chat_completion(
+                model=self.model,
+                messages=messages,
+                max_tokens=self.max_tokens,
+                temperature=0.2,
+                top_p=0.9,
+            )
+            try:
+                text = completion.choices[0].message.content
+            except Exception:
+                text = str(completion)
+            return (text or "").strip()
+        return self._router_chat_completion(messages)
 
     async def generate_draft(
         self,
