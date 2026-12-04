@@ -141,6 +141,46 @@ class ModelGuidanceServiceTests(unittest.TestCase):
         self.assertEqual(result["status"], "unavailable")
         self.assertEqual(result["reason"], "model_error")
         self.assertIsNone(result["text"])
+        self.assertIn("provider 503", result["detail"])
+
+    def test_not_served_error_is_distinct_from_transient_errors(self):
+        client = _FakeClient(
+            fail=RuntimeError("Model is not deployed on any Inference Provider")
+        )
+        service = guidance.ModelGuidanceService(token="test-token", client=client)
+        result = asyncio.run(
+            service.generate_draft(
+                intake={"symptoms": [], "vitals": {}, "riskFactors": [], "notes": ""},
+                state="LOW_RISK_INFORMATION_ONLY",
+            )
+        )
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["reason"], "model_not_served")
+        self.assertIn("not deployed", result["detail"])
+
+    def test_404_provider_error_is_not_served(self):
+        class _NotFoundError(RuntimeError):
+            def __init__(self):
+                super().__init__("404 Client Error")
+                self.response = SimpleNamespace(status_code=404)
+
+        client = _FakeClient(fail=_NotFoundError())
+        service = guidance.ModelGuidanceService(token="test-token", client=client)
+        result = asyncio.run(
+            service.generate_draft(
+                intake={"symptoms": [], "vitals": {}, "riskFactors": [], "notes": ""},
+                state="LOW_RISK_INFORMATION_ONLY",
+            )
+        )
+        self.assertEqual(result["reason"], "model_not_served")
+
+    def test_default_model_is_a_served_chat_templated_model(self):
+        # OpenBioLLM-8B is warm for text-generation but ships no chat
+        # template, so chat_completion fails on the provider (live test
+        # 2026-12-04). The default must be a model that is warm, ungated,
+        # and ships a chat template: Qwen2.5-7B-Instruct.
+        service = guidance.ModelGuidanceService(token="test-token", client=_FakeClient())
+        self.assertEqual(service.model, "Qwen/Qwen2.5-7B-Instruct")
 
     def test_timeout_is_unavailable(self):
         client = _FakeClient(sleep=2.0)

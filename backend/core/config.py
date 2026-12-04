@@ -94,10 +94,12 @@ class Settings(BaseSettings):
     HF_VLM_MODEL: str = "Qwen/Qwen2.5-VL-7B-Instruct"
 
     # Piece 2 — model draft guidance (HF Inference Providers). The default is
-    # aaditya/Llama3-OpenBioLLM-8B: medical-tuned, ungated, deployed warm on
-    # Inference Providers (verified 2026-12-04). MedGemma is NOT served by any
-    # Inference Provider, so it cannot be the hosted default.
-    HF_MEDICAL_MODEL: str = "aaditya/Llama3-OpenBioLLM-8B"
+    # Qwen/Qwen2.5-7B-Instruct: ungated, deployed warm, ships a chat template
+    # (verified 2026-12-04). aaditya/Llama3-OpenBioLLM-8B is warm for
+    # text-generation but ships NO chat template, so chat_completion fails on
+    # the provider (live test 2026-12-04: model_error). MedGemma is NOT served
+    # by any Inference Provider, so it cannot be the hosted default.
+    HF_MEDICAL_MODEL: str = "Qwen/Qwen2.5-7B-Instruct"
     HF_GUIDANCE_TIMEOUT: int = 25
     HF_GUIDANCE_MAX_TOKENS: int = 400
     GOOGLE_MAPS_API_KEY: str = ""

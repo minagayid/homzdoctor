@@ -14,14 +14,25 @@ Model choice (verified 2026-12-04 against the live HF API):
 - None of Mina's own models fits medical intake guidance (ELLM is a
   calibration/abstention model, NCBI is a genomics MLM, the patent adapter
   is patents, ProCAD is dental 3D reconstruction).
-- ``aaditya/Llama3-OpenBioLLM-8B`` IS deployed warm on Inference Providers,
-  is ungated, and is a Llama-3-8B fine-tune for medical text. It is the
-  default ``HF_MEDICAL_MODEL``.
+- ``aaditya/Llama3-OpenBioLLM-8B`` looked deployed (``inference: "warm"``)
+  but ships NO chat template in its tokenizer_config, so ``chat_completion``
+  fails on the provider — live test 2026-12-04 returned ``model_error`` in
+  0.6 s. (The earlier "inferenceProviderMapping is EMPTY" reading was
+  wrong: that field is not returned by the model API endpoint at all.)
+- The default is therefore ``Qwen/Qwen2.5-7B-Instruct``: ungated, deployed
+  warm, ships a ChatML chat template, and widely served on Inference
+  Providers. It is a general instruct model, not medical-tuned — the prompt
+  below already restricts it to general information only, no diagnosis.
+  ``meta-llama/Llama-3.1-8B-Instruct`` is warm too but gated (manual Llama
+  licence the account may not have accepted), so it is not the default.
 
 Failure mode is always explicit: no token, missing library, provider error
 or timeout all return ``status: "unavailable"`` — never a silent fallback
-and never a reassuring answer. The route skips the model entirely for
-``EMERGENCY_NOW`` intakes (emergency guidance already given).
+and never a reassuring answer. A provider error that means "this model is
+not served at all" gets the distinct reason ``model_not_served`` plus the
+provider message in ``detail``, so a bad model choice is visible instead
+of hiding behind generic ``model_error``. The route skips the model
+entirely for ``EMERGENCY_NOW`` intakes (emergency guidance already given).
 """
 
 from __future__ import annotations
@@ -35,7 +46,7 @@ from core.config import settings
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MEDICAL_MODEL = "aaditya/Llama3-OpenBioLLM-8B"
+DEFAULT_MEDICAL_MODEL = "Qwen/Qwen2.5-7B-Instruct"
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -118,6 +129,35 @@ def build_guidance_messages(
 
 class ModelGuidanceUnavailable(Exception):
     """Raised when no draft can be produced; callers map it to unavailable."""
+
+
+_NOT_SERVED_MARKERS = (
+    "not deployed",
+    "no inference provider",
+    "not served",
+    "model not found",
+    "does not support chat",
+    "chat completions are not supported",
+    "is not supported by",
+)
+
+
+def classify_provider_error(exc: Exception) -> tuple[str, str]:
+    """Map a provider failure to (reason, detail).
+
+    ``model_not_served`` means the provider does not serve this model at
+    all (no deployment, or chat completions unsupported for it) — a model
+    choice problem, not a transient one. Everything else stays
+    ``model_error``. The detail is a short, token-free slice of the
+    provider message so the real cause is visible in the API response.
+    """
+    detail = str(exc)[:200].strip()
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None) if response is not None else None
+    lowered = detail.lower()
+    if status == 404 or any(m in lowered for m in _NOT_SERVED_MARKERS):
+        return "model_not_served", detail
+    return "model_error", detail
 
 
 class ModelGuidanceService:
@@ -204,14 +244,17 @@ class ModelGuidanceService:
                 "model": self.model,
                 "text": None,
                 "reason": "model_timeout",
+                "detail": f"no completion within {self.timeout}s",
             }
         except Exception as exc:
-            logger.warning("model draft failed: %s", exc)
+            reason, detail = classify_provider_error(exc)
+            logger.warning("model draft failed (%s): %s", reason, exc)
             return {
                 "status": "unavailable",
                 "model": self.model,
                 "text": None,
-                "reason": "model_error",
+                "reason": reason,
+                "detail": detail,
             }
         if not text:
             return {
@@ -219,6 +262,7 @@ class ModelGuidanceService:
                 "model": self.model,
                 "text": None,
                 "reason": "model_empty_response",
+                "detail": "provider returned an empty completion",
             }
         return {
             "status": "ok",
