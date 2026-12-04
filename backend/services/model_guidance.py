@@ -22,17 +22,24 @@ provider selection actually reads):
   BioMistral, Meditron, Gemma-2, SmolLM2). With an empty mapping,
   huggingface_hub's auto selection does ``next(iter(mapping))`` and raises
   ``StopIteration`` — that is the 0.6 s ``model_error`` both earlier live
-  tests hit, not a missing chat template (the earlier chat-template theory
-  was wrong). The corrected earlier claim: the mapping field is absent from
-  the unexpanded model endpoint, which is why it looked "empty" at first.
+  tests hit. (The earlier chat-template theory was wrong.)
+- Even a NON-EMPTY mapping is not enough: auto selection takes the FIRST
+  provider in the mapping, and the installed client (huggingface_hub
+  0.36.2) only supports 20 providers — it does NOT know amazon-bedrock,
+  coreweave, deepinfra, parasail or primeintellect. ``openai/gpt-oss-20b``
+  (five live providers) failed live for exactly this reason: auto picked
+  amazon-bedrock first and the client raised ``Provider 'amazon-bedrock'
+  not supported``. The client must therefore be given an EXPLICIT provider
+  that is both live for the model and supported by the installed client.
 - Llama-3.1/3.2/3.3-Instruct DO have live providers — but the account has
   NOT accepted the Llama licence (file resolve → 403), so they are
   unusable until Mina accepts it on huggingface.co.
-- The default is therefore ``openai/gpt-oss-20b``: ungated (Apache-2.0),
-  FIVE live conversational providers (amazon-bedrock, coreweave,
-  deepinfra, parasail, primeintellect), verified 2026-12-04. It is a
-  general instruct model, not medical-tuned — the prompt below already
-  restricts it to general information only, no diagnosis.
+- The default is therefore ``openai/gpt-oss-120b`` on explicit provider
+  ``together``: ungated (Apache-2.0), live on ten conversational providers
+  including together, cerebras and nebius (all supported by the client),
+  verified 2026-12-04. It is a general instruct model, not medical-tuned
+  — the prompt below already restricts it to general information only, no
+  diagnosis.
 
 Failure mode is always explicit: no token, missing library, provider error
 or timeout all return ``status: "unavailable"`` — never a silent fallback
@@ -54,7 +61,10 @@ from core.config import settings
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MEDICAL_MODEL = "openai/gpt-oss-20b"
+DEFAULT_MEDICAL_MODEL = "openai/gpt-oss-120b"
+# Explicit provider — never "auto": auto takes the first provider in the
+# model's mapping, which the installed client may not support at all.
+DEFAULT_INFERENCE_PROVIDER = "together"
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -147,6 +157,7 @@ _NOT_SERVED_MARKERS = (
     "does not support chat",
     "chat completions are not supported",
     "is not supported by",
+    "not supported",
     # huggingface_hub auto provider selection does next(iter(mapping)) on
     # the model's inferenceProviderMapping; an empty mapping raises
     # StopIteration, which asyncio surfaces as this RuntimeError.
@@ -181,10 +192,14 @@ class ModelGuidanceService:
         model: Optional[str] = None,
         timeout: Optional[int] = None,
         max_tokens: Optional[int] = None,
+        provider: Optional[str] = None,
         client: Any = None,
     ) -> None:
         self.token = token if token is not None else settings.HF_TOKEN
         self.model = model or settings.HF_MEDICAL_MODEL or DEFAULT_MEDICAL_MODEL
+        self.provider = (
+            provider or settings.HF_INFERENCE_PROVIDER or DEFAULT_INFERENCE_PROVIDER
+        )
         self.timeout = timeout if timeout is not None else settings.HF_GUIDANCE_TIMEOUT
         self.max_tokens = (
             max_tokens if max_tokens is not None else settings.HF_GUIDANCE_MAX_TOKENS
@@ -204,7 +219,9 @@ class ModelGuidanceService:
             raise ModelGuidanceUnavailable(
                 "huggingface_hub is not installed"
             ) from exc
-        return InferenceClient(token=self.token, timeout=self.timeout)
+        return InferenceClient(
+            token=self.token, timeout=self.timeout, provider=self.provider
+        )
 
     def _complete(self, messages: List[Dict[str, str]]) -> str:
         client = self._build_client()

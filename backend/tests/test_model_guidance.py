@@ -193,15 +193,34 @@ class ModelGuidanceServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["reason"], "model_not_served")
 
+    def test_unsupported_provider_error_is_not_served(self):
+        # Auto selection takes the FIRST provider in the mapping; if the
+        # installed client does not know it (e.g. amazon-bedrock on
+        # gpt-oss-20b), the call fails before any inference happens.
+        client = _FakeClient(
+            fail=ValueError("Provider 'amazon-bedrock' not supported.")
+        )
+        service = guidance.ModelGuidanceService(token="test-token", client=client)
+        result = asyncio.run(
+            service.generate_draft(
+                intake={"symptoms": [], "vitals": {}, "riskFactors": [], "notes": ""},
+                state="LOW_RISK_INFORMATION_ONLY",
+            )
+        )
+        self.assertEqual(result["reason"], "model_not_served")
+
     def test_default_model_is_a_served_chat_templated_model(self):
         # The default must be a model with a NON-EMPTY expanded
-        # inferenceProviderMapping and no licence gate: openai/gpt-oss-20b
-        # has five live conversational providers (verified 2026-12-04).
-        # Bare `inference: "warm"` is not proof — OpenBioLLM-8B and
-        # Qwen2.5-7B-Instruct are "warm" with EMPTY mappings, which is why
-        # both failed live with model_error.
+        # inferenceProviderMapping, no licence gate, AND an explicit
+        # provider that is both live for the model and supported by the
+        # installed client: openai/gpt-oss-120b on together (verified
+        # 2026-12-04). Bare `inference: "warm"` is not proof — OpenBioLLM-8B
+        # and Qwen2.5-7B-Instruct are "warm" with EMPTY mappings, and
+        # gpt-oss-20b failed live because auto picked amazon-bedrock,
+        # which the client does not support.
         service = guidance.ModelGuidanceService(token="test-token", client=_FakeClient())
-        self.assertEqual(service.model, "openai/gpt-oss-20b")
+        self.assertEqual(service.model, "openai/gpt-oss-120b")
+        self.assertEqual(service.provider, "together")
 
     def test_timeout_is_unavailable(self):
         client = _FakeClient(sleep=2.0)
