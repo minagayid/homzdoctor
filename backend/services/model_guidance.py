@@ -1,32 +1,49 @@
 """Piece 2 — model draft guidance for HomzDoctor intake.
 
-Calls a hosted text model through Groq's OpenAI-compatible endpoint and
-returns a short *draft* of general health information for the doctor-review
-queue. The draft is never a diagnosis, never a treatment decision, and
-never overrides the deterministic Safety Engine v1: triage still comes
-only from ``services.safety_engine``.
+Calls a hosted text model through OpenRouter's OpenAI-compatible
+endpoint and returns a short *draft* of general health information for
+the doctor-review queue. The draft is never a diagnosis, never a
+treatment decision, and never overrides the deterministic Safety Engine
+v1: triage still comes only from ``services.safety_engine``.
 
-Why Groq (2026-12-04): the service previously called Hugging Face
-Inference Providers, but the HF router now answers HTTP 402 for this
-account ("Purchase pre-paid credits to continue using Inference
-Providers. Alternatively, subscribe to PRO") — an account-level billing
-wall, not a model problem: NO Inference Providers model can run for this
-account without paying, whatever the model. The never-pay rule forbids
-buying credits, so the HF path was removed and replaced with Groq's free
-tier (free signup, no card), which exposes an OpenAI-compatible
-``/openai/v1/chat/completions`` endpoint.
+Why OpenRouter (2026-12-04): every direct provider path hit a wall —
+Hugging Face Inference Providers answers HTTP 402 for this account
+(account-level billing wall), Groq key creation is blocked by
+Cloudflare Turnstile in every cloud browser (and the one working Groq
+key is sealed in the vault and cannot be read back into Vercel), and
+Cerebras demands a payment method for ANY API access (its auto-created
+Default Key is masked with no reveal control). OpenRouter's free tier
+(free signup, no card) exposes an OpenAI-compatible
+``/api/v1/chat/completions`` endpoint at ``https://openrouter.ai``
+with the same Bearer auth and the same response shape, so the call code
+is unchanged apart from the host and the model IDs. OpenRouter
+strongly recommends ``HTTP-Referer`` and ``X-Title`` headers, so the
+call sends them (the production URL and "HomzDoctor").
 
 Model choice:
-- Default ``openai/gpt-oss-120b`` — the same default as the HF round, kept
-  so the prompt and the draft behaviour do not change. Whether Groq serves
-  it on the free tier must be verified live with a real chat completion
-  on the preview deployment — a docs list alone is not proof.
-- Fallback if Groq ever stops serving it: ``llama-3.3-70b-versatile``
-  (set ``GROQ_MEDICAL_MODEL``). Both are general instruct models, not
-  medical-tuned — the prompt below already restricts the model to general
-  information only, no diagnosis.
+- Default ``openai/gpt-oss-120b:free`` — the ``:free`` suffix is the
+  free variant; the paid ``openai/gpt-oss-120b`` would need credits.
+  Whether OpenRouter serves it on the free tier must be verified live
+  with a real chat completion on the preview deployment — a docs list
+  alone is not proof.
+- Fallback if OpenRouter ever stops serving it:
+  ``meta-llama/llama-3.3-70b-instruct:free`` (set
+  ``OPENROUTER_MEDICAL_MODEL``). Both are general instruct models, not
+  medical-tuned — the prompt below already restricts the model to
+  general information only, no diagnosis.
+
+Known limit: the free tier allows 50 requests/day without credits
+(20/min). That is enough for the demo, but a busy day of drafts can
+hit it — a 429 then surfaces as ``model_error`` with the provider
+message in ``detail``. Free-model availability can also change; if a
+``:free`` model disappears, the service reports ``model_not_served``.
 
 History (why the earlier models are gone — do not re-try them):
+- Cerebras (2026-12-04): requires a payment method for ANY API
+  access; Default Key masked, no reveal control. DEAD unless the
+  payment requirement is lifted.
+- Groq: key creation blocked by Cloudflare Turnstile in every cloud
+  browser (2026-12-04); see above.
 - ``google/medgemma-4b-it`` is NOT deployed by any HF Inference Provider
   (``inference: null``) and the account never accepted its gated licence.
 - None of Mina's own HF models fits medical intake guidance (ELLM is
@@ -60,11 +77,11 @@ from core.config import settings
 
 logger = logging.getLogger(__name__)
 
-GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 
-DEFAULT_MEDICAL_MODEL = "openai/gpt-oss-120b"
-# Fallback if Groq stops serving the default on the free tier.
-FALLBACK_MEDICAL_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_MEDICAL_MODEL = "openai/gpt-oss-120b:free"
+# Fallback if OpenRouter stops serving the default on the free tier.
+FALLBACK_MEDICAL_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -191,7 +208,7 @@ def classify_provider_error(exc: Exception) -> tuple[str, str]:
 
 
 class ModelGuidanceService:
-    """Draft guidance via Groq (free tier). Never raises on failure."""
+    """Draft guidance via OpenRouter (free tier). Never raises on failure."""
 
     def __init__(
         self,
@@ -201,11 +218,11 @@ class ModelGuidanceService:
         max_tokens: Optional[int] = None,
         client: Any = None,
     ) -> None:
-        self.token = token if token is not None else settings.GROQ_API_KEY
-        self.model = model or settings.GROQ_MEDICAL_MODEL or DEFAULT_MEDICAL_MODEL
-        self.timeout = timeout if timeout is not None else settings.GROQ_GUIDANCE_TIMEOUT
+        self.token = token if token is not None else settings.OPENROUTER_API_KEY
+        self.model = model or settings.OPENROUTER_MEDICAL_MODEL or DEFAULT_MEDICAL_MODEL
+        self.timeout = timeout if timeout is not None else settings.OPENROUTER_GUIDANCE_TIMEOUT
         self.max_tokens = (
-            max_tokens if max_tokens is not None else settings.GROQ_GUIDANCE_MAX_TOKENS
+            max_tokens if max_tokens is not None else settings.OPENROUTER_GUIDANCE_MAX_TOKENS
         )
         self._client = client  # injected fake in tests; None means direct HTTPS
 
@@ -213,11 +230,12 @@ class ModelGuidanceService:
     def configured(self) -> bool:
         return bool(self.token)
 
-    def _groq_chat_completion(self, messages: List[Dict[str, str]]) -> str:
-        """Call Groq's OpenAI-compatible chat endpoint directly.
+    def _openrouter_chat_completion(self, messages: List[Dict[str, str]]) -> str:
+        """Call OpenRouter's OpenAI-compatible chat endpoint directly.
 
         Plain HTTPS, no client library. Raises ModelGuidanceUnavailable
-        with the provider's status + message.
+        with the provider's status + message. OpenRouter strongly
+        recommends HTTP-Referer and X-Title headers, so they are sent.
         """
         payload = json.dumps(
             {
@@ -230,12 +248,14 @@ class ModelGuidanceService:
             }
         ).encode("utf-8")
         req = urllib.request.Request(
-            GROQ_CHAT_COMPLETIONS_URL,
+            OPENROUTER_CHAT_COMPLETIONS_URL,
             data=payload,
             method="POST",
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
+                "HTTP-Referer": "https://homzdoctor.vercel.app",
+                "X-Title": "HomzDoctor",
             },
         )
         try:
@@ -244,23 +264,23 @@ class ModelGuidanceService:
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", "replace")[:500]
             raise ModelGuidanceUnavailable(
-                f"groq HTTP {exc.code}: {body}"
+                f"openrouter HTTP {exc.code}: {body}"
             ) from exc
         except urllib.error.URLError as exc:
             raise ModelGuidanceUnavailable(
-                f"groq unreachable: {exc.reason}"
+                f"openrouter unreachable: {exc.reason}"
             ) from exc
         try:
             text = data["choices"][0]["message"]["content"]
         except Exception as exc:
             raise ModelGuidanceUnavailable(
-                f"unexpected groq response: {str(data)[:200]}"
+                f"unexpected openrouter response: {str(data)[:200]}"
             ) from exc
         return (text or "").strip()
 
     def _complete(self, messages: List[Dict[str, str]]) -> str:
         # Injected client (tests) keeps the old chat_completion shape;
-        # production always goes through Groq directly.
+        # production always goes through OpenRouter directly.
         if self._client is not None:
             completion = self._client.chat_completion(
                 model=self.model,
@@ -274,7 +294,7 @@ class ModelGuidanceService:
             except Exception:
                 text = str(completion)
             return (text or "").strip()
-        return self._groq_chat_completion(messages)
+        return self._openrouter_chat_completion(messages)
 
     async def generate_draft(
         self,

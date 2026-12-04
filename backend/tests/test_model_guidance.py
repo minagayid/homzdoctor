@@ -212,8 +212,8 @@ class ModelGuidanceServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["reason"], "model_not_served")
 
-    def test_groq_call_returns_ok_without_a_client_library(self):
-        # Production path: no injected client, plain HTTPS to Groq's
+    def test_openrouter_call_returns_ok_without_a_client_library(self):
+        # Production path: no injected client, plain HTTPS to OpenRouter's
         # OpenAI-compatible endpoint.
         body = json.dumps(
             {"choices": [{"message": {"content": "  General information draft. "}}]}
@@ -246,11 +246,11 @@ class ModelGuidanceServiceTests(unittest.TestCase):
             )
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["text"], "General information draft.")
-        self.assertEqual(seen["url"], "https://api.groq.com/openai/v1/chat/completions")
-        self.assertEqual(seen["model"], "openai/gpt-oss-120b")
+        self.assertEqual(seen["url"], "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(seen["model"], "openai/gpt-oss-120b:free")
         self.assertEqual(seen["auth"], "Bearer test-token")
 
-    def test_groq_http_error_surfaces_status_in_detail(self):
+    def test_openrouter_http_error_surfaces_status_in_detail(self):
         def _fail(req, timeout=None):
             raise urllib.error.HTTPError(
                 req.full_url,
@@ -274,7 +274,7 @@ class ModelGuidanceServiceTests(unittest.TestCase):
         self.assertEqual(result["reason"], "model_error")
         self.assertIn("429", result["detail"])
 
-    def test_groq_404_is_not_served(self):
+    def test_openrouter_404_is_not_served(self):
         def _fail(req, timeout=None):
             raise urllib.error.HTTPError(
                 req.full_url,
@@ -282,7 +282,7 @@ class ModelGuidanceServiceTests(unittest.TestCase):
                 "Not Found",
                 {},
                 io.BytesIO(
-                    b'{"error": {"message": "The model `openai/gpt-oss-120b` does not exist", "code": "model_not_found"}}'
+                    b'{"error": {"message": "The model `openai/gpt-oss-120b:free` does not exist", "code": "model_not_found"}}'
                 ),
             )
 
@@ -296,10 +296,10 @@ class ModelGuidanceServiceTests(unittest.TestCase):
             )
         self.assertEqual(result["reason"], "model_not_served")
 
-    def test_groq_model_not_found_message_is_not_served(self):
+    def test_openrouter_model_not_found_message_is_not_served(self):
         client = _FakeClient(
             fail=RuntimeError(
-                "The model `openai/gpt-oss-120b` does not exist (model_not_found)"
+                "The model `openai/gpt-oss-120b:free` does not exist (model_not_found)"
             )
         )
         service = guidance.ModelGuidanceService(token="test-token", client=client)
@@ -311,7 +311,7 @@ class ModelGuidanceServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["reason"], "model_not_served")
 
-    def test_groq_401_invalid_key_is_model_error(self):
+    def test_openrouter_401_invalid_key_is_model_error(self):
         def _fail(req, timeout=None):
             raise urllib.error.HTTPError(
                 req.full_url,
@@ -336,12 +336,21 @@ class ModelGuidanceServiceTests(unittest.TestCase):
         self.assertIn("401", result["detail"])
 
     def test_default_model_is_a_served_chat_model(self):
-        # The default must be a model Groq serves on the free tier:
-        # openai/gpt-oss-120b. Verify live with a real chat completion —
-        # a docs list alone is not proof (the HF round taught that
-        # `inference: "warm"` is not proof of serving either).
+        # The default must be a model OpenRouter serves on the free tier:
+        # openai/gpt-oss-120b:free (the ":free" suffix is the free
+        # variant; the paid ID without it needs credits). Verify live
+        # with a real chat completion — a docs list alone is not proof
+        # (the HF round taught that `inference: "warm"` is not proof of
+        # serving either).
         service = guidance.ModelGuidanceService(token="test-token", client=_FakeClient())
-        self.assertEqual(service.model, "openai/gpt-oss-120b")
+        self.assertEqual(service.model, "openai/gpt-oss-120b:free")
+
+    def test_fallback_model_is_a_served_openrouter_model(self):
+        # The built-in fallback must be a free model OpenRouter serves:
+        # meta-llama/llama-3.3-70b-instruct:free.
+        self.assertEqual(
+            guidance.FALLBACK_MEDICAL_MODEL, "meta-llama/llama-3.3-70b-instruct:free"
+        )
 
     def test_timeout_is_unavailable(self):
         client = _FakeClient(sleep=2.0)
