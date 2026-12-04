@@ -198,7 +198,11 @@ function ReviewModal({
       <div className="space-y-4">
         {record?.findings && (
           <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
-            <p className="font-medium text-slate-700">AI findings</p>
+            <p className="font-medium text-slate-700">
+              {record.recordType === 'symptom_intake'
+                ? 'Pre-consult summary (unverified — requires doctor review)'
+                : 'AI findings'}
+            </p>
             <p>{record.findings}</p>
           </div>
         )}

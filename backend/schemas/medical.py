@@ -2,7 +2,7 @@
 Pydantic schemas for HomzDoctor.
 """
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from pydantic.alias_generators import to_camel
 from typing import Optional, List
 from datetime import datetime
@@ -293,3 +293,76 @@ class Appointment(BaseModel):
     scheduled_time: datetime
     status: str
     created_at: datetime
+
+
+# --- Piece 1: synthetic symptom/HPI intake + deterministic safety triage ---
+
+#: Canonical risk-factor keys understood by the safety engine.
+RISK_FACTOR_KEYS = (
+    "age_65_plus",
+    "pregnancy",
+    "diabetes",
+    "heart_disease",
+    "immunocompromised",
+    "asthma_copd",
+)
+
+
+class IntakeSymptom(BaseModel):
+    """One patient-reported symptom (structured HPI element)."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    # Canonical checklist key (e.g. "chest_pain"); empty for free-text symptoms.
+    key: str = ""
+    # The symptom as the patient wrote/picked it (any language).
+    name: str = Field(..., min_length=1, max_length=200)
+    # Days since onset; None = unknown.
+    onset_days: Optional[float] = Field(default=None, ge=0, le=3650)
+    # Patient-rated severity 0–10; None = not rated.
+    severity: Optional[int] = Field(default=None, ge=0, le=10)
+
+
+class IntakeVitals(BaseModel):
+    """Optional patient-reported vital signs (all optional, all ranges sanity-checked)."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    temperature_c: Optional[float] = Field(default=None, ge=30, le=45)
+    spo2: Optional[float] = Field(default=None, ge=50, le=100)
+    systolic_bp: Optional[float] = Field(default=None, ge=50, le=300)
+    diastolic_bp: Optional[float] = Field(default=None, ge=30, le=200)
+    heart_rate: Optional[float] = Field(default=None, ge=20, le=250)
+    respiratory_rate: Optional[float] = Field(default=None, ge=5, le=80)
+
+
+class IntakeCreate(BaseModel):
+    """Structured symptom/HPI intake submission.
+
+    Synthetic cases only. The safety engine judges only what is supplied
+    here — absent data is never treated as absent symptoms.
+    """
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    symptoms: List[IntakeSymptom] = Field(default_factory=list, max_length=20)
+    vitals: IntakeVitals = Field(default_factory=IntakeVitals)
+    risk_factors: List[str] = Field(default_factory=list, max_length=10)
+    notes: str = Field(default="", max_length=2000)
+    # Form language: "ar" (default, Arabic-first) or "en".
+    language: str = "ar"
+
+    @field_validator("risk_factors")
+    @classmethod
+    def _validate_risk_factors(cls, values: List[str]) -> List[str]:
+        unknown = sorted(set(values) - set(RISK_FACTOR_KEYS))
+        if unknown:
+            raise ValueError(f"Unknown risk factors: {unknown}")
+        return values
+
+    @field_validator("language")
+    @classmethod
+    def _validate_language(cls, value: str) -> str:
+        if value not in ("ar", "en"):
+            raise ValueError("language must be 'ar' or 'en'")
+        return value

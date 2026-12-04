@@ -191,3 +191,51 @@ export interface MessageResponse {
   message: string;
   [key: string]: unknown;
 }
+
+/** ---- Piece 1: synthetic symptom/HPI intake + deterministic triage ---- */
+
+export interface IntakeSymptomInput {
+  key?: string;
+  name: string;
+  onsetDays?: number | null;
+  severity?: number | null;
+}
+
+export interface IntakeVitalsInput {
+  temperatureC?: number | null;
+  spo2?: number | null;
+  systolicBp?: number | null;
+  diastolicBp?: number | null;
+  heartRate?: number | null;
+  respiratoryRate?: number | null;
+}
+
+export interface IntakeCreate {
+  symptoms: IntakeSymptomInput[];
+  vitals?: IntakeVitalsInput;
+  riskFactors?: string[];
+  notes?: string;
+  language?: string;
+}
+
+export interface IntakeMatchedRule {
+  id: string;
+  state: string;
+  labelEn: string;
+  labelAr: string;
+}
+
+/** Response of `POST /intake` (and `GET /intake/{id}`). */
+export interface IntakeResult {
+  recordId: number;
+  state: string;
+  engineVersion: string;
+  matchedRules: IntakeMatchedRule[];
+  guidance: { en: string; ar: string };
+  emergency: boolean;
+  emergencyGuidance: { en: string; ar: string } | null;
+  summary: string;
+  labels: string[];
+  intake: IntakeCreate;
+  createdAt: string;
+}

@@ -34,6 +34,16 @@ from services.medical import (
     PatientAssistantService,
     EscalationService,
 )
+from services.safety_engine import (
+    EMERGENCY_NOW,
+    HUMAN_REVIEW_REQUIRED,
+    INSUFFICIENT_DATA,
+    LOW_RISK_INFORMATION_ONLY,
+    MODEL_UNAVAILABLE,
+    SafetyEngineError,
+    assess as safety_assess,
+    unavailable_assessment,
+)
 from core.config import BASE_DIR, settings
 from core.file_storage import DatabaseFileStore, LocalFileStore, UploadValidationError, is_generated_name
 from core.policy import registration_role, validate_record_update
@@ -1233,3 +1243,337 @@ async def check_escalation(
         "This screen is not medical advice; seek emergency care for urgent symptoms."
     )
     return result
+
+
+# --- Piece 1: synthetic intake + deterministic safety triage ----------------
+# Synthetic cases only. No diagnosis, no prescriptions, no live model: the
+# intake is judged by the versioned deterministic rules in
+# services/safety_engine.py and routed to the doctor-review queue as an
+# UNVERIFIED pre-consult summary.
+
+INTAKE_RECORD_TYPE = "symptom_intake"
+INTAKE_NO_FILE = "synthetic-intake/no-file"
+INTAKE_LABELS = ["SYNTHETIC — DEMO ONLY", "UNVERIFIED — REQUIRES DOCTOR REVIEW"]
+
+_STATE_GUIDANCE = {
+    EMERGENCY_NOW: {
+        "en": (
+            "Seek emergency care now — call 123 (Egypt ambulance) or go to the "
+            "nearest emergency department immediately. Do not wait for an appointment."
+        ),
+        "ar": (
+            "اطلب الرعاية الطارئة الآن — اتصل بالإسعاف على الرقم 123 أو توجه فوراً "
+            "إلى أقرب قسم طوارئ. لا تنتظر موعداً."
+        ),
+    },
+    HUMAN_REVIEW_REQUIRED: {
+        "en": (
+            "A doctor needs to review this before any next step. You will be "
+            "contacted after the review; if your symptoms get worse, seek "
+            "emergency care."
+        ),
+        "ar": (
+            "يحتاج طبيب إلى مراجعة هذا قبل أي خطوة تالية. سيتم التواصل معك بعد "
+            "المراجعة؛ وإذا ساءت الأعراض فاطلب الرعاية الطارئة."
+        ),
+    },
+    LOW_RISK_INFORMATION_ONLY: {
+        "en": (
+            "No red flag matched in what you reported. This is information only, "
+            "not a diagnosis — a doctor still reviews it. Seek care promptly if "
+            "your symptoms get worse."
+        ),
+        "ar": (
+            "لم يظهر أي علامة خطر فيما ذكرته. هذه معلومات فقط وليست تشخيصاً — "
+            "وسيراجعها طبيب أيضاً. اطلب الرعاية فوراً إذا ساءت الأعراض."
+        ),
+    },
+    INSUFFICIENT_DATA: {
+        "en": (
+            "There was not enough detail to assess this. Please add the onset, "
+            "severity, vital signs or notes and submit again."
+        ),
+        "ar": (
+            "لا توجد تفاصيل كافية لتقييم هذا. من فضلك أضف وقت بداية الأعراض أو "
+            "شدتها أو العلامات الحيوية أو ملاحظات ثم أعد الإرسال."
+        ),
+    },
+    MODEL_UNAVAILABLE: {
+        "en": (
+            "The safety check could not run. A doctor will review your intake "
+            "directly; if you feel this is urgent, seek emergency care now."
+        ),
+        "ar": (
+            "تعذر تشغيل فحص السلامة. سيراجع طبيب ما أدخلته مباشرة؛ وإذا شعرت أن "
+            "الحالة عاجلة فاطلب الرعاية الطارئة الآن."
+        ),
+    },
+}
+
+_STATE_ACTIONS = {
+    EMERGENCY_NOW: (
+        "Direct the patient to emergency services immediately (call 123 in Egypt "
+        "or go to the nearest emergency department). Do NOT place in an "
+        "appointment queue."
+    ),
+    HUMAN_REVIEW_REQUIRED: (
+        "Clinician review required before any next step; prioritise review of "
+        "this intake."
+    ),
+    LOW_RISK_INFORMATION_ONLY: (
+        "Routine clinician review; self-care information may be shared. Advise "
+        "the patient to seek care promptly if symptoms worsen."
+    ),
+    INSUFFICIENT_DATA: (
+        "Ask the patient to complete onset, severity, vital signs or notes; no "
+        "assessment is possible yet."
+    ),
+    MODEL_UNAVAILABLE: (
+        "Engine unavailable — review the raw patient-reported intake directly; "
+        "do not rely on any automated result."
+    ),
+}
+
+
+def _build_intake_summary(
+    *,
+    record_id: int,
+    intake: dict,
+    assessment: dict,
+    state: str,
+    prior_records: list,
+) -> str:
+    """Clinician-readable pre-consult summary (English, doctor-facing).
+
+    Reports only what the patient supplied plus what already exists on file.
+    Never invents a diagnosis, a finding, or a record.
+    """
+    lines = [
+        "SYNTHETIC — DEMO ONLY · UNVERIFIED — REQUIRES DOCTOR REVIEW",
+        f"Pre-consult summary — deterministic safety triage "
+        f"v{assessment.get('engineVersion', '?')} (no model, no LLM confidence)",
+        "",
+        f"Safety state: {state}",
+    ]
+    matched = assessment.get("matchedRules") or []
+    if matched:
+        lines.append(
+            "Matched rules: "
+            + "; ".join(f"{r['id']} — {r['labelEn']}" for r in matched)
+        )
+    else:
+        lines.append("Matched rules: none")
+    lines.append("")
+    lines.append("Patient-reported symptoms:")
+    symptoms = intake.get("symptoms") or []
+    if symptoms:
+        for symptom in symptoms:
+            onset = symptom.get("onsetDays")
+            severity = symptom.get("severity")
+            lines.append(
+                f"- {symptom.get('name')}"
+                + (f" (onset {onset:g} days ago" if onset is not None else " (onset unknown")
+                + (f", severity {severity}/10)" if severity is not None else ", severity not rated)")
+            )
+    else:
+        lines.append("- none reported")
+    vitals = {k: v for k, v in (intake.get("vitals") or {}).items() if v is not None}
+    lines.append("")
+    lines.append(
+        "Vitals reported: "
+        + (", ".join(f"{k}={v}" for k, v in vitals.items()) if vitals else "none")
+    )
+    risk_factors = intake.get("riskFactors") or []
+    lines.append(
+        "Risk factors: " + (", ".join(risk_factors) if risk_factors else "none reported")
+    )
+    notes = (intake.get("notes") or "").strip()
+    lines.append(f"Patient notes: {notes}" if notes else "Patient notes: none")
+    lines.append("")
+    if prior_records:
+        lines.append(
+            "Sources — records already on file (synthetic seed data): "
+            + "; ".join(
+                f"{r.record_type} ({r.created_at.date().isoformat() if r.created_at else 'undated'})"
+                for r in prior_records
+            )
+        )
+    else:
+        lines.append("Sources — patient-reported intake only; no prior records on file.")
+    lines.append("Sources — assessment: " + "; ".join(assessment.get("sources") or []))
+    uncertainty = assessment.get("uncertainty") or []
+    if uncertainty:
+        lines.append("Uncertainty: " + "; ".join(uncertainty))
+    lines.append("")
+    lines.append(f"Proposed actions (for clinician decision, not orders): {_STATE_ACTIONS[state]}")
+    lines.append(
+        f"Audit: intake record #{record_id}, engine v{assessment.get('engineVersion', '?')}, "
+        f"state {state}. This summary is unverified until a doctor reviews it."
+    )
+    return "\n".join(lines)
+
+
+def _intake_to_dict(payload: IntakeCreate) -> dict:
+    """Normalise a validated intake payload to plain JSON-ready data."""
+    return {
+        "symptoms": [
+            {
+                "key": s.key,
+                "name": s.name,
+                "onsetDays": s.onset_days,
+                "severity": s.severity,
+            }
+            for s in payload.symptoms
+        ],
+        "vitals": {
+            k: v
+            for k, v in payload.vitals.model_dump().items()
+            if v is not None
+        },
+        "riskFactors": list(payload.risk_factors),
+        "notes": payload.notes,
+        "language": payload.language,
+    }
+
+
+@router.post("/intake", status_code=status.HTTP_201_CREATED)
+async def submit_intake(
+    payload: IntakeCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user),
+):
+    """Submit a structured symptom/HPI intake (synthetic cases only).
+
+    Judged by the deterministic Safety Engine v1 and stored as a pending
+    ``symptom_intake`` record so it appears in the doctor-review queue.
+    No diagnosis is produced; the summary is explicitly unverified.
+    """
+    intake = _intake_to_dict(payload)
+    try:
+        assessment = safety_assess(
+            symptoms=intake["symptoms"],
+            vitals=intake["vitals"],
+            risk_factors=intake["riskFactors"],
+            notes=intake["notes"],
+        ).to_dict()
+    except SafetyEngineError as exc:
+        # Fail-closed: the intake is still recorded, with an explicit
+        # MODEL_UNAVAILABLE state — never a reassuring answer.
+        assessment = unavailable_assessment(str(exc)).to_dict()
+    state = assessment["state"]
+
+    prior_records = (
+        await db.execute(
+            select(MedicalRecordModel)
+            .where(
+                MedicalRecordModel.patient_id == current_user.id,
+                MedicalRecordModel.record_type != INTAKE_RECORD_TYPE,
+            )
+            .order_by(MedicalRecordModel.created_at.desc())
+        )
+    ).scalars().all()
+
+    record = MedicalRecordModel(
+        patient_id=current_user.id,
+        record_type=INTAKE_RECORD_TYPE,
+        file_path=INTAKE_NO_FILE,
+        file_metadata={
+            "synthetic": True,
+            "labels": INTAKE_LABELS,
+            "intake": intake,
+            "safety": assessment,
+        },
+        findings=None,  # filled below, once the record id exists
+        diagnosis=None,  # never a diagnosis from intake
+        status="pending",
+    )
+    db.add(record)
+    await db.flush()
+    record.findings = _build_intake_summary(
+        record_id=record.id,
+        intake=intake,
+        assessment=assessment,
+        state=state,
+        prior_records=prior_records,
+    )
+    await db.commit()
+    await db.refresh(record)
+
+    guidance = _STATE_GUIDANCE[state]
+    return {
+        "recordId": record.id,
+        "state": state,
+        "engineVersion": assessment["engineVersion"],
+        "matchedRules": assessment["matchedRules"],
+        "guidance": guidance,
+        "emergency": state == EMERGENCY_NOW,
+        "emergencyGuidance": (
+            {
+                "en": "Call 123 now (Egypt ambulance) or go to the nearest emergency "
+                      "department. Do not drive yourself.",
+                "ar": "اتصل بالرقم 123 الآن (الإسعاف) أو توجه إلى أقرب قسم طوارئ. "
+                      "لا تقد السيارة بنفسك.",
+            }
+            if state == EMERGENCY_NOW
+            else None
+        ),
+        "summary": record.findings,
+        "labels": INTAKE_LABELS,
+        "intake": intake,
+        "createdAt": record.created_at,
+    }
+
+
+@router.get("/intake", response_model=List[MedicalRecord])
+async def list_intakes(
+    db: AsyncSession = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user),
+):
+    """List the authenticated patient's own synthetic intakes (newest first)."""
+    result = await db.execute(
+        select(MedicalRecordModel)
+        .where(
+            MedicalRecordModel.patient_id == current_user.id,
+            MedicalRecordModel.record_type == INTAKE_RECORD_TYPE,
+        )
+        .order_by(MedicalRecordModel.created_at.desc())
+    )
+    return result.scalars().all()
+
+
+@router.get("/intake/{record_id}")
+async def get_intake(
+    record_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user),
+):
+    """Retrieve one of the authenticated patient's own intakes, with its
+    stored safety assessment. Other patients' intakes return 404."""
+    record = (
+        await db.execute(
+            select(MedicalRecordModel).where(
+                MedicalRecordModel.id == record_id,
+                MedicalRecordModel.patient_id == current_user.id,
+                MedicalRecordModel.record_type == INTAKE_RECORD_TYPE,
+            )
+        )
+    ).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Intake not found")
+    metadata = dict(record.file_metadata or {})
+    return {
+        "recordId": record.id,
+        "state": (metadata.get("safety") or {}).get("state"),
+        "engineVersion": (metadata.get("safety") or {}).get("engineVersion"),
+        "matchedRules": (metadata.get("safety") or {}).get("matchedRules", []),
+        "guidance": _STATE_GUIDANCE.get(
+            (metadata.get("safety") or {}).get("state"), _STATE_GUIDANCE[INSUFFICIENT_DATA]
+        ),
+        "emergency": (metadata.get("safety") or {}).get("state") == EMERGENCY_NOW,
+        "summary": record.findings,
+        "labels": metadata.get("labels", INTAKE_LABELS),
+        "intake": metadata.get("intake", {}),
+        "status": record.status,
+        "doctorReviewed": record.doctor_reviewed,
+        "createdAt": record.created_at,
+    }

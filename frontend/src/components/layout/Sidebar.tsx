@@ -9,6 +9,7 @@ import {
   MapPin,
   CalendarDays,
   Bot,
+  ClipboardList,
   Settings,
   LogOut,
   User,
@@ -23,6 +24,7 @@ type NavItem = { to: string; label: string; icon: ComponentType<{ className?: st
 
 const PATIENT_MENU: NavItem[] = [
   { to: PATHS.dashboard, label: 'Dashboard', icon: LayoutDashboard },
+  { to: PATHS.intake, label: 'Symptom Intake', icon: ClipboardList },
   { to: PATHS.records, label: 'Records', icon: FileText },
   { to: PATHS.diagnosis, label: 'AI Diagnosis', icon: ScanLine },
   { to: PATHS.prescriptions, label: 'Prescriptions', icon: Pill },
