@@ -1,61 +1,49 @@
 """Piece 2 — model draft guidance for HomzDoctor intake.
 
-Calls a hosted medical-tuned text model through Hugging Face Inference
-Providers and returns a short *draft* of general health information for the
-doctor-review queue. The draft is never a diagnosis, never a treatment
-decision, and never overrides the deterministic Safety Engine v1: triage
-still comes only from ``services.safety_engine``.
+Calls a hosted text model through Groq's OpenAI-compatible endpoint and
+returns a short *draft* of general health information for the doctor-review
+queue. The draft is never a diagnosis, never a treatment decision, and
+never overrides the deterministic Safety Engine v1: triage still comes
+only from ``services.safety_engine``.
 
-Model choice (verified 2026-12-04 against the live HF API, using the
-expanded ``inferenceProviderMapping`` — the field huggingface_hub's auto
-provider selection actually reads):
-- ``google/medgemma-4b-it`` is NOT deployed by any Inference Provider
-  (``inference: null``) and Mina's account has not accepted its gated
-  licence (file resolve → 403). It cannot run hosted, free or otherwise,
-  without a self-hosted GPU — out of scope.
-- None of Mina's own models fits medical intake guidance (ELLM is a
-  calibration/abstention model, NCBI is a genomics MLM, the patent adapter
-  is patents, ProCAD is dental 3D reconstruction).
+Why Groq (2026-12-04): the service previously called Hugging Face
+Inference Providers, but the HF router now answers HTTP 402 for this
+account ("Purchase pre-paid credits to continue using Inference
+Providers. Alternatively, subscribe to PRO") — an account-level billing
+wall, not a model problem: NO Inference Providers model can run for this
+account without paying, whatever the model. The never-pay rule forbids
+buying credits, so the HF path was removed and replaced with Groq's free
+tier (free signup, no card), which exposes an OpenAI-compatible
+``/openai/v1/chat/completions`` endpoint.
+
+Model choice:
+- Default ``openai/gpt-oss-120b`` — the same default as the HF round, kept
+  so the prompt and the draft behaviour do not change. Whether Groq serves
+  it on the free tier must be verified live with a real chat completion
+  on the preview deployment — a docs list alone is not proof.
+- Fallback if Groq ever stops serving it: ``llama-3.3-70b-versatile``
+  (set ``GROQ_MEDICAL_MODEL``). Both are general instruct models, not
+  medical-tuned — the prompt below already restricts the model to general
+  information only, no diagnosis.
+
+History (why the earlier models are gone — do not re-try them):
+- ``google/medgemma-4b-it`` is NOT deployed by any HF Inference Provider
+  (``inference: null``) and the account never accepted its gated licence.
+- None of Mina's own HF models fits medical intake guidance (ELLM is
+  calibration/abstention, NCBI is a genomics MLM, the patent adapter is
+  patents, ProCAD is dental 3D reconstruction).
 - ``inference: "warm"`` is NOT proof a model is served: the expanded
-  mapping is EMPTY for ``aaditya/Llama3-OpenBioLLM-8B`` and for
-  ``Qwen/Qwen2.5-7B/14B/32B-Instruct`` (and for Phi-3, Mistral-7B,
-  BioMistral, Meditron, Gemma-2, SmolLM2). With an empty mapping,
-  huggingface_hub's auto selection does ``next(iter(mapping))`` and raises
-  ``StopIteration`` — that is the 0.6 s ``model_error`` both earlier live
-  tests hit. (The earlier chat-template theory was wrong.)
-- Even a NON-EMPTY mapping is not enough: auto selection takes the FIRST
-  provider in the mapping, and the installed client (huggingface_hub
-  0.36.2) only supports 20 providers — it does NOT know amazon-bedrock,
-  coreweave, deepinfra, parasail or primeintellect. ``openai/gpt-oss-20b``
-  (five live providers) failed live for exactly this reason: auto picked
-  amazon-bedrock first and the client raised ``Provider 'amazon-bedrock'
-  not supported``. The client must therefore be given an EXPLICIT provider
-  that is both live for the model and supported by the installed client.
-- Llama-3.1/3.2/3.3-Instruct DO have live providers — but the account has
-  NOT accepted the Llama licence (file resolve → 403), so they are
-  unusable until Mina accepts it on huggingface.co.
-- The default is therefore ``openai/gpt-oss-120b``: ungated (Apache-2.0),
-  live on ten conversational providers (amazon-bedrock, baseten,
-  cerebras, coreweave, deepinfra, digitalocean, nebius, parasail,
-  primeintellect, together), verified 2026-12-04. It is a general
-  instruct model, not medical-tuned — the prompt below already restricts
-  it to general information only, no diagnosis.
-- The call goes DIRECTLY to the router's OpenAI-compatible endpoint
-  (``https://router.huggingface.co/v1/chat/completions``) over plain
-  HTTPS with the HF token; the router auto-selects a healthy provider
-  from the model's live mapping. The installed huggingface_hub 0.36.2
-  is NOT used for this call: it builds stale ``/{provider}`` router
-  URLs (``https://router.huggingface.co/together/...``) that the live
-  router rejects ("Direct requests to /together are no longer
-  supported"), and its auto selection is broken as described above.
+  mapping was EMPTY for ``aaditya/Llama3-OpenBioLLM-8B`` and for
+  ``Qwen/Qwen2.5-7B/14B/32B-Instruct`` (and Phi-3, Mistral-7B,
+  BioMistral, Meditron, Gemma-2, SmolLM2).
 
-Failure mode is always explicit: no token, router error, provider error
-or timeout all return ``status: "unavailable"`` — never a silent fallback
-and never a reassuring answer. A provider error that means "this model is
-not served at all" gets the distinct reason ``model_not_served`` plus the
-provider message in ``detail``, so a bad model choice is visible instead
-of hiding behind generic ``model_error``. The route skips the model
-entirely for ``EMERGENCY_NOW`` intakes (emergency guidance already given).
+Failure mode is always explicit: no token, provider error or timeout all
+return ``status: "unavailable"`` — never a silent fallback and never a
+reassuring answer. A provider error that means "this model is not served
+at all" gets the distinct reason ``model_not_served`` plus the provider
+message in ``detail``, so a bad model choice is visible instead of hiding
+behind generic ``model_error``. The route skips the model entirely for
+``EMERGENCY_NOW`` intakes (emergency guidance already given).
 """
 
 from __future__ import annotations
@@ -72,7 +60,11 @@ from core.config import settings
 
 logger = logging.getLogger(__name__)
 
+GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+
 DEFAULT_MEDICAL_MODEL = "openai/gpt-oss-120b"
+# Fallback if Groq stops serving the default on the free tier.
+FALLBACK_MEDICAL_MODEL = "llama-3.3-70b-versatile"
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -162,6 +154,10 @@ _NOT_SERVED_MARKERS = (
     "no inference provider",
     "not served",
     "model not found",
+    "model_not_found",
+    "does not exist",
+    "is not a valid model",
+    "decommissioned",
     "does not support chat",
     "chat completions are not supported",
     "is not supported by",
@@ -169,7 +165,8 @@ _NOT_SERVED_MARKERS = (
     "http 404",
     # huggingface_hub auto provider selection does next(iter(mapping)) on
     # the model's inferenceProviderMapping; an empty mapping raises
-    # StopIteration, which asyncio surfaces as this RuntimeError.
+    # StopIteration, which asyncio surfaces as this RuntimeError. Kept for
+    # the classifier even though the HF path is gone.
     "stopiteration",
 )
 
@@ -178,10 +175,11 @@ def classify_provider_error(exc: Exception) -> tuple[str, str]:
     """Map a provider failure to (reason, detail).
 
     ``model_not_served`` means the provider does not serve this model at
-    all (no deployment, or chat completions unsupported for it) — a model
-    choice problem, not a transient one. Everything else stays
-    ``model_error``. The detail is a short, token-free slice of the
-    provider message so the real cause is visible in the API response.
+    all (no deployment, unknown/decommissioned model, or chat completions
+    unsupported for it) — a model choice problem, not a transient one.
+    Everything else stays ``model_error``. The detail is a short, token-free
+    slice of the provider message so the real cause is visible in the API
+    response.
     """
     detail = str(exc)[:200].strip()
     response = getattr(exc, "response", None)
@@ -193,7 +191,7 @@ def classify_provider_error(exc: Exception) -> tuple[str, str]:
 
 
 class ModelGuidanceService:
-    """Draft guidance via HF Inference Providers. Never raises on failure."""
+    """Draft guidance via Groq (free tier). Never raises on failure."""
 
     def __init__(
         self,
@@ -203,25 +201,23 @@ class ModelGuidanceService:
         max_tokens: Optional[int] = None,
         client: Any = None,
     ) -> None:
-        self.token = token if token is not None else settings.HF_TOKEN
-        self.model = model or settings.HF_MEDICAL_MODEL or DEFAULT_MEDICAL_MODEL
-        self.timeout = timeout if timeout is not None else settings.HF_GUIDANCE_TIMEOUT
+        self.token = token if token is not None else settings.GROQ_API_KEY
+        self.model = model or settings.GROQ_MEDICAL_MODEL or DEFAULT_MEDICAL_MODEL
+        self.timeout = timeout if timeout is not None else settings.GROQ_GUIDANCE_TIMEOUT
         self.max_tokens = (
-            max_tokens if max_tokens is not None else settings.HF_GUIDANCE_MAX_TOKENS
+            max_tokens if max_tokens is not None else settings.GROQ_GUIDANCE_MAX_TOKENS
         )
-        self._client = client  # injected fake in tests; None means build lazily
+        self._client = client  # injected fake in tests; None means direct HTTPS
 
     @property
     def configured(self) -> bool:
         return bool(self.token)
 
-    def _router_chat_completion(self, messages: List[Dict[str, str]]) -> str:
-        """Call the HF router's OpenAI-compatible endpoint directly.
+    def _groq_chat_completion(self, messages: List[Dict[str, str]]) -> str:
+        """Call Groq's OpenAI-compatible chat endpoint directly.
 
-        Plain HTTPS, no huggingface_hub: the installed 0.36.2 builds stale
-        ``/{provider}`` router URLs that the live router rejects. The router
-        auto-selects a healthy provider from the model's live mapping.
-        Raises ModelGuidanceUnavailable with the router's status + message.
+        Plain HTTPS, no client library. Raises ModelGuidanceUnavailable
+        with the provider's status + message.
         """
         payload = json.dumps(
             {
@@ -234,7 +230,7 @@ class ModelGuidanceService:
             }
         ).encode("utf-8")
         req = urllib.request.Request(
-            "https://router.huggingface.co/v1/chat/completions",
+            GROQ_CHAT_COMPLETIONS_URL,
             data=payload,
             method="POST",
             headers={
@@ -248,23 +244,23 @@ class ModelGuidanceService:
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", "replace")[:500]
             raise ModelGuidanceUnavailable(
-                f"router HTTP {exc.code}: {body}"
+                f"groq HTTP {exc.code}: {body}"
             ) from exc
         except urllib.error.URLError as exc:
             raise ModelGuidanceUnavailable(
-                f"router unreachable: {exc.reason}"
+                f"groq unreachable: {exc.reason}"
             ) from exc
         try:
             text = data["choices"][0]["message"]["content"]
         except Exception as exc:
             raise ModelGuidanceUnavailable(
-                f"unexpected router response: {str(data)[:200]}"
+                f"unexpected groq response: {str(data)[:200]}"
             ) from exc
         return (text or "").strip()
 
     def _complete(self, messages: List[Dict[str, str]]) -> str:
         # Injected client (tests) keeps the old chat_completion shape;
-        # production always goes through the router directly.
+        # production always goes through Groq directly.
         if self._client is not None:
             completion = self._client.chat_completion(
                 model=self.model,
@@ -278,7 +274,7 @@ class ModelGuidanceService:
             except Exception:
                 text = str(completion)
             return (text or "").strip()
-        return self._router_chat_completion(messages)
+        return self._groq_chat_completion(messages)
 
     async def generate_draft(
         self,

@@ -93,18 +93,21 @@ class Settings(BaseSettings):
     HF_MODEL: str = "Qwen/Qwen3-4B-Instruct"
     HF_VLM_MODEL: str = "Qwen/Qwen2.5-VL-7B-Instruct"
 
-    # Piece 2 — model draft guidance (HF Inference Providers). The default is
-    # openai/gpt-oss-120b: ungated (Apache-2.0), live on ten conversational
-    # providers, verified 2026-12-04 via the expanded
-    # inferenceProviderMapping. Do NOT trust bare `inference: "warm"` — the
-    # mapping is EMPTY for OpenBioLLM-8B and Qwen2.5-7B/14B/32B. The call goes
-    # directly to router.huggingface.co/v1/chat/completions (no
-    # huggingface_hub: its 0.36.2 builds stale /{provider} router URLs).
-    # MedGemma is NOT served by any Inference Provider; Llama models have
-    # live providers but the account has not accepted the Llama licence.
-    HF_MEDICAL_MODEL: str = "openai/gpt-oss-120b"
-    HF_GUIDANCE_TIMEOUT: int = 25
-    HF_GUIDANCE_MAX_TOKENS: int = 400
+    # Piece 2 — model draft guidance (Groq free tier). The default is
+    # openai/gpt-oss-120b, served by Groq on the free tier — verify live
+    # with a real chat completion, never trust a docs list alone.
+    # Fallback model if Groq stops serving it: llama-3.3-70b-versatile.
+    # HISTORY: the service previously called Hugging Face Inference
+    # Providers, but the HF router now answers HTTP 402 for this account
+    # ("Purchase pre-paid credits...") — an account-level billing wall,
+    # not a model problem. The HF path was removed 2026-12-04; do not
+    # re-add it without a paid plan. MedGemma is NOT served by any
+    # Inference Provider; Llama models on HF need a licence this account
+    # has not accepted.
+    GROQ_API_KEY: str = ""
+    GROQ_MEDICAL_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_GUIDANCE_TIMEOUT: int = 25
+    GROQ_GUIDANCE_MAX_TOKENS: int = 400
     GOOGLE_MAPS_API_KEY: str = ""
 
     # Optional local OpenAI-compatible backend (Ollama/vLLM/llama.cpp/etc.).
