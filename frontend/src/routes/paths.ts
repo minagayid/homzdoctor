@@ -9,6 +9,7 @@ export const PATHS = {
   doctor: '/app/doctor',
   records: '/app/records',
   diagnosis: '/app/diagnosis',
+  intake: '/app/intake',
   prescriptions: '/app/prescriptions',
   pharmacies: '/app/pharmacies',
   appointments: '/app/appointments',

@@ -11,3 +11,4 @@ export * from './appointments.api';
 export * from './ai.api';
 export * from './chat.api';
 export * from './escalation.api';
+export * from './intake.api';

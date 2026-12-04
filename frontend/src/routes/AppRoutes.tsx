@@ -8,6 +8,7 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { DoctorDashboardPage } from '../pages/doctor/DoctorDashboardPage';
 import { RecordsPage } from '../pages/records/RecordsPage';
 import { DiagnosisPage } from '../pages/ai/DiagnosisPage';
+import { IntakePage } from '../pages/intake/IntakePage';
 import { PrescriptionsPage } from '../pages/prescriptions/PrescriptionsPage';
 import { PharmaciesPage } from '../pages/pharmacies/PharmaciesPage';
 import { AppointmentsPage } from '../pages/appointments/AppointmentsPage';
@@ -32,6 +33,7 @@ export function AppRoutes() {
           <Route path={PATHS.doctor} element={<DoctorDashboardPage />} />
           <Route path={PATHS.records} element={<RecordsPage />} />
           <Route path={PATHS.diagnosis} element={<DiagnosisPage />} />
+          <Route path={PATHS.intake} element={<IntakePage />} />
           <Route path={PATHS.prescriptions} element={<PrescriptionsPage />} />
           <Route path={PATHS.pharmacies} element={<PharmaciesPage />} />
           <Route path={PATHS.appointments} element={<AppointmentsPage />} />
