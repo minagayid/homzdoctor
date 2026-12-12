@@ -178,6 +178,16 @@ class SafetyEngineTests(unittest.TestCase):
         self.assertEqual(result.state, engine.LOW_RISK_INFORMATION_ONLY)
         self.assertEqual(result.matched_rules, [])
 
+    def test_notes_alone_never_default_to_low_risk(self):
+        for note in ("follow-up visit", "زيارة متابعة"):
+            result = engine.assess([], {}, [], note)
+            self.assertEqual(result.state, engine.INSUFFICIENT_DATA)
+            self.assertTrue(result.uncertainty)
+
+    def test_notes_only_keep_existing_alerts(self):
+        for note in ("chest pain", "ألم في الصدر"):
+            self.assertEqual(engine.assess([], {}, [], note).state, engine.EMERGENCY_NOW)
+
     def test_empty_intake_is_insufficient_data(self):
         result = engine.assess([], {}, [], "")
         self.assertEqual(result.state, engine.INSUFFICIENT_DATA)

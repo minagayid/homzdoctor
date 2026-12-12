@@ -491,6 +491,13 @@ def _assess(
     if matched:
         return _finish(HUMAN_REVIEW_REQUIRED, matched, normalized_symptoms, vitals)
 
+    # Free text alone cannot support reassurance. Keep any higher priority matches above.
+    if not normalized_symptoms:
+        return Assessment(
+            state=INSUFFICIENT_DATA,
+            uncertainty=["No structured symptom was supplied. A clinician must review the note."],
+        )
+
     return _finish(
         LOW_RISK_INFORMATION_ONLY, matched, normalized_symptoms, vitals
     )
