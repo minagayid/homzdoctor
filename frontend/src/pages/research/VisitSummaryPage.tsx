@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ClipboardList, Copy, RotateCcw, Sparkles } from 'lucide-react';
@@ -21,12 +21,27 @@ export default function VisitSummaryPage() {
   const [aiError, setAiError] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
 
-  function update(key: keyof VisitNotes, value: string) {
-    setNotes((current) => ({ ...current, [key]: value }));
-    setSummary(null);
+  const [groqConsent, setGroqConsent] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
+
+  function invalidateRequest() {
+    pending.current?.abort();
+    pending.current = null;
+    setAiLoading(false);
+    setGroqConsent(false);
+    setAiConsent(false);
     setAiSummary(null);
     setAiError('');
-    setAiConsent(false);
+  }
+
+  function update(key: keyof VisitNotes, value: string) {
+    invalidateRequest();
+    setNotes((current) => ({ ...current, [key]: value }));
+    setSummary(null);
     setMessage('');
   }
 
@@ -48,29 +63,44 @@ export default function VisitSummaryPage() {
       'Questions: ' + notes.questions,
     ].join('\n').trim();
     if (input.length > 1200) { setAiError('Shorten the combined fictional notes to 1,200 characters or fewer.'); return; }
-    if (!input.replace(/\s/g, '').length) { setAiError('Add a fictional note first.'); return; }
+    if (!makeVisitSummary(notes)) { setAiError('Add a fictional note first.'); return; }
+    if (pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    const timeout = window.setTimeout(() => request.abort(), 26000);
     setAiLoading(true);
+    setAiConsent(false);
+    setGroqConsent(false);
     try {
       const response = await fetch('https://project-ai-gateway.minagayid.workers.dev/v1/chat/completions', {
-        method: 'POST',
+        method: 'POST', signal: request.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project: 'homzdoctor', consent: true, input }),
+        body: JSON.stringify({ project: 'homzdoctor', consent: true, groqConsent, input }),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || payload.error || 'The AI request failed.');
       const text = payload.choices?.[0]?.message?.content;
       if (typeof text !== 'string' || !text.trim()) throw new Error('The model returned an empty response.');
-      setAiSummary(text);
+      if (pending.current === request) {
+        setAiSummary((payload.provider === 'groq' ? 'Groq' : 'Cloudflare') + ' · ' + text);
+      }
     } catch (cause) {
-      setAiError(cause instanceof Error ? cause.message : 'Could not reach the AI gateway.');
-    } finally { setAiLoading(false); }
+      if (pending.current !== request) return;
+      setAiError((cause instanceof Error && !request.signal.aborted ? cause.message : 'AI unavailable.') +
+        ' Your local summary is still available.');
+      setSummary(makeVisitSummary(notes));
+    } finally {
+      window.clearTimeout(timeout);
+      if (pending.current === request) {
+        pending.current = null;
+        setAiLoading(false);
+      }
+    }
   }
   function reset() {
+    invalidateRequest();
     setNotes({ ...EMPTY_NOTES });
     setSummary(null);
-    setAiSummary(null);
-    setAiError('');
-    setAiConsent(false);
     setMessage('Notes cleared.');
   }
 
@@ -102,13 +132,13 @@ export default function VisitSummaryPage() {
           <strong>Not for emergencies.</strong> If you or someone else may be having an emergency, such as severe breathing difficulty, severe chest pain, or sudden weakness, call your local emergency number now. This tool does not assess urgency and cannot rule out an emergency.
         </div>
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
-          <strong>Use fictional information only.</strong> This is an unaudited research prototype, not medical advice, diagnosis, or triage. Your entries stay in this browser unless you choose the separate AI explanation below. If you opt in, only fictional notes are sent to Cloudflare Workers AI for that request; this feature does not save them, and you can clear them below.
+          <strong>Use fictional information only.</strong> This is an unaudited research prototype, not medical advice, diagnosis, or triage. Your entries stay in this browser unless you choose the separate AI explanation below. If you opt in, fictional notes go to Cloudflare Workers AI and, only with separate permission if available, to Groq on service failure; this feature does not save them, and you can clear them below.
         </div>
         <div className="mt-8 grid gap-6 lg:grid-cols-2 lg:items-start">
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7" aria-labelledby="notes-heading">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h2 id="notes-heading" className="text-xl font-semibold">Your example notes</h2><p className="mt-1 text-sm text-slate-500">Complete any section. No account needed.</p></div>
-              <button type="button" onClick={() => { setNotes({ ...EXAMPLE_NOTES }); setSummary(null); setMessage('Fictional example added.'); }} className="inline-flex items-center gap-2 rounded-lg border border-teal-200 px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50"><Sparkles className="h-4 w-4" /> Use fictional example</button>
+              <button type="button" onClick={() => { invalidateRequest(); setNotes({ ...EXAMPLE_NOTES }); setSummary(null); setMessage('Fictional example added.'); }} className="inline-flex items-center gap-2 rounded-lg border border-teal-200 px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50"><Sparkles className="h-4 w-4" /> Use fictional example</button>
             </div>
             <form onSubmit={generate} className="mt-6 space-y-5">
               {FIELDS.map((field) => (
@@ -136,7 +166,8 @@ export default function VisitSummaryPage() {
           <section className="mt-6 rounded-2xl border border-teal-200 bg-teal-50 p-5 shadow-sm sm:p-7" aria-labelledby="ai-summary-heading">
             <h2 id="ai-summary-heading" className="text-xl font-semibold">Optional Cloudflare AI explanation</h2>
             <p className="mt-2 text-sm leading-6 text-slate-700">This sends only the fictional notes above to the selected model. It can organize wording; it cannot assess urgency, diagnose, or recommend care. Input limit: 1,200 combined characters. Free demo limit: 8 per app per UTC day, 12 across the three apps, and 3 per IP per minute.</p>
-            <label className="mt-4 flex items-start gap-2 text-sm leading-6"><input type="checkbox" checked={aiConsent} onChange={(event) => setAiConsent(event.target.checked)} className="mt-1" /> I agree to send these fictional notes to Cloudflare Workers AI for this request. I will not send real patient or personal health information.</label>
+            <label className="mt-4 flex items-start gap-2 text-sm leading-6"><input type="checkbox" disabled={aiLoading} checked={aiConsent} onChange={(event) => { setAiConsent(event.target.checked); setGroqConsent(false); }} className="mt-1" /> I agree to send these fictional notes to Cloudflare Workers AI for this request. I will not send real patient or personal health information.</label>
+            <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" disabled={!aiConsent || aiLoading} checked={groqConsent} onChange={(event) => setGroqConsent(event.target.checked)} /> Optional: also allow Groq to process the same fictional notes once if Cloudflare inference fails and backup is enabled.</label>
             <button type="button" onClick={explainWithAI} disabled={!aiConsent || aiLoading} className="mt-4 rounded-lg bg-teal-700 px-5 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">{aiLoading ? 'Generating…' : 'Generate an AI-organized note'}</button>
             {aiError && <p className="mt-3 text-sm text-red-700" role="alert">{aiError}</p>}
             {aiSummary && <div className="mt-4 whitespace-pre-wrap rounded-xl border border-teal-200 bg-white p-5 text-sm leading-7 text-slate-800" aria-live="polite"><strong>Model output · organizational draft only</strong>{'\n'}{aiSummary}</div>}

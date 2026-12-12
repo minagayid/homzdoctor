@@ -119,7 +119,8 @@ export function IntakePage() {
   }, [locale]);
 
   const symptoms = Object.values(selected);
-  const canProceed = symptoms.length > 0 || notes.trim().length > 0;
+  const reportedVitals = VITAL_KEYS.filter((key) => Number.isFinite(vitals[key]));
+  const canProceed = symptoms.length > 0 || notes.trim().length > 0 || reportedVitals.length > 0;
 
   function toggleSymptom(key: string) {
     setSelected((prev) => {
@@ -168,7 +169,7 @@ export function IntakePage() {
     }));
     const payloadVitals: Record<string, number> = {};
     for (const key of VITAL_KEYS) {
-      if (vitals[key] !== undefined) payloadVitals[key] = vitals[key] as number;
+      if (Number.isFinite(vitals[key])) payloadVitals[key] = vitals[key] as number;
     }
     return {
       symptoms: payloadSymptoms,
@@ -492,9 +493,9 @@ export function IntakePage() {
                   </button>
                 </li>
               ))}
-              {symptoms.length === 0 && (
-                <li className="text-sm text-slate-500">{t.noSymptomsError}</li>
-              )}
+              {reportedVitals.map((key) => (
+                <li key={key}>{vitalLabel(key, t)}: <bdi>{vitals[key]}</bdi></li>
+              ))}
             </ul>
             {notes.trim() && (
               <p className="mt-4 whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-slate-700">

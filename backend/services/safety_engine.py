@@ -26,7 +26,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.0.1"
 
 EMERGENCY_NOW = "EMERGENCY_NOW"
 HUMAN_REVIEW_REQUIRED = "HUMAN_REVIEW_REQUIRED"
@@ -401,6 +401,27 @@ def _assess(
     )
     symptom_keys = {s["key"] for s in normalized_symptoms if s["key"]}
 
+    # Check every available emergency signal before asking for details.
+    matched: list[MatchedRule] = []
+
+    # --- Emergency keyword rules. -------------------------------------------
+    for rule in EMERGENCY_RULES:
+        if _rule_matches(rule, symptom_keys, text_blob):
+            matched.append(
+                MatchedRule(rule.id, rule.state, rule.label_en, rule.label_ar)
+            )
+
+    # --- Emergency vital-sign thresholds. -----------------------------------
+    for rule_id, label_en, label_ar, field_name, predicate in VITAL_RULES:
+        value = vitals.get(field_name)
+        if value is not None and predicate(value):
+            matched.append(
+                MatchedRule(rule_id, EMERGENCY_NOW, label_en, label_ar)
+            )
+
+    if matched:
+        return _finish(EMERGENCY_NOW, matched, normalized_symptoms, vitals)
+
     # --- Fail-closed: nothing usable to judge. ------------------------------
     has_detail = any(
         s.get("onset_days") is not None or s.get("severity") is not None
@@ -421,26 +442,6 @@ def _assess(
                 "so severity cannot be judged."
             ],
         )
-
-    matched: list[MatchedRule] = []
-
-    # --- Emergency keyword rules. -------------------------------------------
-    for rule in EMERGENCY_RULES:
-        if _rule_matches(rule, symptom_keys, text_blob):
-            matched.append(
-                MatchedRule(rule.id, rule.state, rule.label_en, rule.label_ar)
-            )
-
-    # --- Emergency vital-sign thresholds. -----------------------------------
-    for rule_id, label_en, label_ar, field_name, predicate in VITAL_RULES:
-        value = vitals.get(field_name)
-        if value is not None and predicate(value):
-            matched.append(
-                MatchedRule(rule_id, EMERGENCY_NOW, label_en, label_ar)
-            )
-
-    if matched:
-        return _finish(EMERGENCY_NOW, matched, normalized_symptoms, vitals)
 
     # --- Human-review rules. -------------------------------------------------
     onset_days = [
