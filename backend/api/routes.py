@@ -1436,6 +1436,15 @@ def _intake_to_dict(payload: IntakeCreate) -> dict:
     }
 
 
+# Keep the bilingual emergency copy identical when an intake is reopened.
+_EMERGENCY_GUIDANCE = {
+    "en": "Call 123 now (Egypt ambulance) or go to the nearest emergency "
+          "department. Do not drive yourself.",
+    "ar": "اتصل بالرقم 123 الآن (الإسعاف) أو توجه إلى أقرب قسم طوارئ. "
+          "لا تقد السيارة بنفسك.",
+}
+
+
 @router.post("/intake", status_code=status.HTTP_201_CREATED)
 async def submit_intake(
     payload: IntakeCreate,
@@ -1507,16 +1516,7 @@ async def submit_intake(
         "matchedRules": assessment["matchedRules"],
         "guidance": guidance,
         "emergency": state == EMERGENCY_NOW,
-        "emergencyGuidance": (
-            {
-                "en": "Call 123 now (Egypt ambulance) or go to the nearest emergency "
-                      "department. Do not drive yourself.",
-                "ar": "اتصل بالرقم 123 الآن (الإسعاف) أو توجه إلى أقرب قسم طوارئ. "
-                      "لا تقد السيارة بنفسك.",
-            }
-            if state == EMERGENCY_NOW
-            else None
-        ),
+        "emergencyGuidance": _EMERGENCY_GUIDANCE if state == EMERGENCY_NOW else None,
         "summary": record.findings,
         "labels": INTAKE_LABELS,
         "intake": intake,
@@ -1561,15 +1561,15 @@ async def get_intake(
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Intake not found")
     metadata = dict(record.file_metadata or {})
+    state = (metadata.get("safety") or {}).get("state")
     return {
         "recordId": record.id,
-        "state": (metadata.get("safety") or {}).get("state"),
+        "state": state,
         "engineVersion": (metadata.get("safety") or {}).get("engineVersion"),
         "matchedRules": (metadata.get("safety") or {}).get("matchedRules", []),
-        "guidance": _STATE_GUIDANCE.get(
-            (metadata.get("safety") or {}).get("state"), _STATE_GUIDANCE[INSUFFICIENT_DATA]
-        ),
-        "emergency": (metadata.get("safety") or {}).get("state") == EMERGENCY_NOW,
+        "guidance": _STATE_GUIDANCE.get(state, _STATE_GUIDANCE[INSUFFICIENT_DATA]),
+        "emergency": state == EMERGENCY_NOW,
+        "emergencyGuidance": _EMERGENCY_GUIDANCE if state == EMERGENCY_NOW else None,
         "summary": record.findings,
         "labels": metadata.get("labels", INTAKE_LABELS),
         "intake": metadata.get("intake", {}),

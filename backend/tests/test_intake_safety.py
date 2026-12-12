@@ -264,6 +264,44 @@ class IntakeApiTests(unittest.TestCase):
     def test_anonymous_status_is_still_401(self):
         self.assertEqual(self.client.get("/api/v1/status").status_code, 401)
 
+    def test_sparse_intake_round_trip_without_network(self):
+        headers = self._register_and_login("intake-sparse@example.test")
+        for lang, urgent, ordinary in [
+            ("ar", "ألم الصدر", "صداع"),
+            ("en", "Chest pain", "Headache"),
+        ]:
+            for symptoms, vitals, rule in [
+                ([_symptom("chest_pain", urgent)], {}, "E01"),
+                ([], {"spo2": 90}, "V01"),
+                ([_symptom("headache", ordinary)], {}, None),
+            ]:
+                with self.subTest(lang=lang, rule=rule):
+                    # Exercise auth, real routing and persistence via in-process ASGI.
+                    # Any outbound model connection would violate the intake contract.
+                    with mock.patch("socket.socket.connect", side_effect=AssertionError) as connect:
+                        response = self.client.post(
+                            "/api/v1/intake",
+                            headers=headers,
+                            json={"symptoms": symptoms, "vitals": vitals, "language": lang},
+                        )
+                        self.assertEqual(response.status_code, 201, response.text)
+                        body = response.json()
+                        saved = self.client.get(
+                            f"/api/v1/intake/{body['recordId']}", headers=headers,
+                        )
+                        self.assertEqual(saved.status_code, 200, saved.text)
+                        connect.assert_not_called()
+                    self.assertEqual(body["intake"]["language"], lang)
+                    self.assertEqual(body["state"], "EMERGENCY_NOW" if rule else "INSUFFICIENT_DATA")
+                    self.assertIs(body["emergency"], rule is not None)
+                    if rule:
+                        self.assertIn(rule, [r["id"] for r in body["matchedRules"]])
+                        self.assertIn("123", body["emergencyGuidance"][lang])
+                    else:
+                        self.assertIsNone(body["emergencyGuidance"])
+                    for key in ("state", "emergency", "emergencyGuidance", "matchedRules", "intake"):
+                        self.assertEqual(saved.json()[key], body[key])
+
     def test_emergency_intake_reaches_doctor_queue_unverified(self):
         headers = self._register_and_login("intake-emergency@example.test")
         response = self.client.post(
