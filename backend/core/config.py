@@ -92,6 +92,31 @@ class Settings(BaseSettings):
     HF_TOKEN: str = ""
     HF_MODEL: str = "Qwen/Qwen3-4B-Instruct"
     HF_VLM_MODEL: str = "Qwen/Qwen2.5-VL-7B-Instruct"
+
+    # Piece 2 — model draft guidance (OpenRouter free tier). The default
+    # is openai/gpt-oss-120b:free, served by OpenRouter on the free tier
+    # (no card, 50 requests/day) — verify live with a real chat
+    # completion, never trust a docs list alone. Fallback model if
+    # OpenRouter stops serving it: meta-llama/llama-3.3-70b-instruct:free.
+    # HISTORY: the service previously called Hugging Face Inference
+    # Providers, but the HF router now answers HTTP 402 for this account
+    # ("Purchase pre-paid credits...") — an account-level billing wall,
+    # not a model problem. The HF path was removed 2026-12-04; do not
+    # re-add it without a paid plan. MedGemma is NOT served by any
+    # Inference Provider; Llama models on HF need a licence this account
+    # has not accepted. The service then moved to Groq (2026-12-04), but
+    # Groq key creation is blocked: Cloudflare Turnstile fails in every
+    # cloud browser, and the one working key is sealed in the vault and
+    # cannot be read back into Vercel. Cerebras was tried next
+    # (2026-12-04) and is DEAD: it demands a payment method for ANY API
+    # access and its auto-created Default Key is masked with no reveal
+    # control — never-pay forbids the card. Switched to OpenRouter
+    # 2026-12-04; do not re-add Groq or Cerebras unless their key
+    # problems are solved without payment.
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_MEDICAL_MODEL: str = "openai/gpt-oss-120b:free"
+    OPENROUTER_GUIDANCE_TIMEOUT: int = 25
+    OPENROUTER_GUIDANCE_MAX_TOKENS: int = 400
     GOOGLE_MAPS_API_KEY: str = ""
 
     # Optional local OpenAI-compatible backend (Ollama/vLLM/llama.cpp/etc.).

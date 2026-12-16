@@ -96,6 +96,8 @@ export function IntakePage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [result, setResult] = useState<IntakeResult | null>(null);
+  const [requestingDraft, setRequestingDraft] = useState(false);
+  const [draftError, setDraftError] = useState('');
 
   const t = stringsFor(locale);
   const dir = INTAKE_LOCALES.find((entry) => entry.code === locale)?.dir ?? 'ltr';
@@ -193,6 +195,23 @@ export function IntakePage() {
     }
   }
 
+  /** Piece 2 — request the AI draft for the submitted intake. */
+  async function requestDraft() {
+    if (!result || requestingDraft) return;
+    setRequestingDraft(true);
+    setDraftError('');
+    try {
+      const data = await intakeApi.requestModelDraft(result.recordId);
+      setResult((prev) =>
+        prev ? { ...prev, modelDraft: data.modelDraft, summary: data.summary } : prev,
+      );
+    } catch {
+      setDraftError(t.modelDraftUnavailable);
+    } finally {
+      setRequestingDraft(false);
+    }
+  }
+
   function reset() {
     setSelected({});
     setOtherText('');
@@ -201,6 +220,7 @@ export function IntakePage() {
     setNotes('');
     setFormError('');
     setSubmitError('');
+    setDraftError('');
     setResult(null);
     setStep(1);
   }
@@ -556,6 +576,40 @@ export function IntakePage() {
             <pre className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 font-sans text-sm text-slate-700">
               {result.summary}
             </pre>
+          </Card>
+
+          {/* Piece 2 — AI draft guidance (request-only, unverified). */}
+          <Card>
+            <h2 className="text-lg font-semibold text-slate-900">{t.modelDraftTitle}</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              {t.demoLabel} · {t.unverifiedLabel}
+            </p>
+            {result.modelDraft?.status === 'ok' && result.modelDraft.text ? (
+              <>
+                <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+                  {result.modelDraft.text}
+                </p>
+                <p className="mt-2 text-xs text-slate-500">{t.modelDraftNote}</p>
+              </>
+            ) : result.modelDraft?.status === 'unavailable' ? (
+              <p className="mt-3 text-sm text-slate-700">{t.modelDraftUnavailable}</p>
+            ) : result.modelDraft?.status === 'skipped' ? (
+              <p className="mt-3 text-sm text-slate-700">{t.modelDraftSkipped}</p>
+            ) : (
+              <div className="mt-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  loading={requestingDraft}
+                  onClick={requestDraft}
+                >
+                  {requestingDraft ? t.modelDraftRequesting : t.modelDraftRequestButton}
+                </Button>
+                {draftError && (
+                  <p className="mt-2 text-sm text-slate-700">{draftError}</p>
+                )}
+              </div>
+            )}
           </Card>
 
           <div className="flex flex-wrap gap-2">

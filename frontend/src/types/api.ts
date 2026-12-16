@@ -226,6 +226,14 @@ export interface IntakeMatchedRule {
 }
 
 /** Response of `POST /intake` (and `GET /intake/{id}`). */
+export interface ModelDraft {
+  status: 'ok' | 'unavailable' | 'skipped' | 'not_requested';
+  model: string | null;
+  text: string | null;
+  reason: string | null;
+  latencyMs?: number;
+}
+
 export interface IntakeResult {
   recordId: number;
   state: string;
@@ -236,6 +244,7 @@ export interface IntakeResult {
   emergencyGuidance: { en: string; ar: string } | null;
   summary: string;
   labels: string[];
+  modelDraft?: ModelDraft;
   intake: IntakeCreate;
   createdAt: string;
 }

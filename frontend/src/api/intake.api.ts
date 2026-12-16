@@ -1,5 +1,5 @@
 import { apiClient } from './axios';
-import type { IntakeCreate, IntakeResult } from '../types/api';
+import type { IntakeCreate, IntakeResult, ModelDraft } from '../types/api';
 import type { MedicalRecord } from '../types';
 
 /** Piece 1 — synthetic symptom/HPI intake (deterministic safety triage). */
@@ -12,4 +12,12 @@ export const intakeApi = {
 
   getById: (id: number) =>
     apiClient.get<IntakeResult>(`/intake/${id}`).then((r) => r.data),
+
+  /** Piece 2 — request an AI draft of general information for an intake. */
+  requestModelDraft: (id: number) =>
+    apiClient
+      .post<{ recordId: number; state: string; modelDraft: ModelDraft; summary: string }>(
+        `/intake/${id}/model-draft`,
+      )
+      .then((r) => r.data),
 };
